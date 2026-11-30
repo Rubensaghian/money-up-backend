@@ -1,0 +1,33 @@
+# Render Blueprint: one Docker web service (Spring Boot serves the built React app).
+# Needs a PAID instance (starter or above): the free tier sleeps, so Plaid webhooks are missed.
+# Secrets are sync:false: Render asks for the values in the dashboard. No values live in this file.
+# No healthCheckPath: the app has no public health endpoint (/api/me needs login).
+services:
+  - type: web
+    name: moneyup
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: PLAID_ENV
+        value: SANDBOX
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: PLAID_CLIENT_ID
+        sync: false
+      - key: PLAID_SECRET
+        sync: false
+      - key: PLAID_WEBHOOK
+        sync: false
+      - key: TOKEN_ENCRYPTION_SECRET
+        sync: false
+      - key: TOKEN_ENCRYPTION_SALT
+        sync: false
+      - key: NOTIFICATION_EMAIL
+        sync: false
+      - key: NOTIFICATION_PASS
+        sync: false
