@@ -1,0 +1,51 @@
+package com.moneyup.backend.config;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class AuthRateLimitFilterTests {
+    private final AtomicLong now = new AtomicLong(1_000_000);
+    private final AuthRateLimitFilter filter = new AuthRateLimitFilter(new Clock() {
+        public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+        public Clock withZone(java.time.ZoneId zone) { return this; }
+        public Instant instant() { return Instant.ofEpochMilli(now.get()); }
+    });
+
+    private int post(String path, String ip, String username) throws Exception {
+        var request = new MockHttpServletRequest("POST", path);
+        request.setRemoteAddr(ip);
+        request.setContent(("{\"username\":\"" + username + "\",\"password\":\"x\"}").getBytes());
+        var response = new MockHttpServletResponse();
+        filter.doFilter(request, response, new MockFilterChain());
+        return response.getStatus();
+    }
+
+    @Test
+    void throttlesPerIpAndRecoversAfterWindow() throws Exception {
+        for (int i = 0; i < AuthRateLimitFilter.LIMIT; i++) assertEquals(200, post("/api/auth/login", "1.1.1.1", "u" + i));
+        assertEquals(429, post("/api/auth/login", "1.1.1.1", "fresh"));
+        assertEquals(200, post("/api/auth/login", "2.2.2.2", "other"));
+        now.addAndGet(60_000);
+        assertEquals(200, post("/api/auth/login", "1.1.1.1", "fresh"));
+    }
+
+    @Test
+    void throttlesPerUsernameAcrossIps() throws Exception {
+        for (int i = 0; i < AuthRateLimitFilter.LIMIT; i++) assertEquals(200, post("/api/auth/signup", "9.9.9." + i, "Alice"));
+        assertEquals(429, post("/api/auth/signup", "8.8.8.8", "alice"));
+    }
+
+    @Test
+    void ignoresOtherPaths() throws Exception {
+        for (int i = 0; i < 20; i++) assertEquals(200, post("/api/budgets", "1.1.1.1", "alice"));
+    }
+}
