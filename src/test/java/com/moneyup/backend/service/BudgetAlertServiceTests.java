@@ -15,7 +15,7 @@ import static org.mockito.Mockito.*;
 class BudgetAlertServiceTests {
     private jakarta.persistence.EntityManager em = mock(jakarta.persistence.EntityManager.class);
     private BudgetService budgetService;
-    private NotificationService notifications;
+    private org.springframework.context.ApplicationEventPublisher notifications;
     private BudgetAlertService service;
     private User user;
     private Budget budget;
@@ -29,7 +29,7 @@ class BudgetAlertServiceTests {
         UserRepository users = mock(UserRepository.class);
         AccountsRepository accounts = mock(AccountsRepository.class);
         budgetService = mock(BudgetService.class);
-        notifications = mock(NotificationService.class);
+        notifications = mock(org.springframework.context.ApplicationEventPublisher.class);
         service = new BudgetAlertService(budgets, users, accounts, budgetService, notifications, clock, em);
         user = new User();
         user.setId(UUID.randomUUID());
@@ -59,7 +59,7 @@ class BudgetAlertServiceTests {
     private void run() { service.onTransactionsSaved(List.of(added)); }
 
     private void expectSent(int times) {
-        verify(notifications, times(times)).notify(eq(user.getId()), anyString(), anyString());
+        verify(notifications, times(times)).publishEvent(any(NotificationService.Alert.class));
     }
 
     @Test void locksBudgetRowBeforeEvaluating() {
@@ -72,7 +72,7 @@ class BudgetAlertServiceTests {
     @Test void crossingThresholdSendsOnceAndEscapesName() {
         spent("90");
         run();
-        verify(notifications).notify(eq(user.getId()), anyString(), contains("Food &lt;b&gt;"));
+        verify(notifications).publishEvent(argThat((NotificationService.Alert a) -> a.userId().equals(user.getId()) && a.body().contains("Food &lt;b&gt;")));
         run();
         expectSent(1); // thresholdSent now true and not over
     }

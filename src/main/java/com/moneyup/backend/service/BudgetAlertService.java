@@ -4,6 +4,7 @@ import com.moneyup.backend.*;
 import com.moneyup.backend.Repository.*;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
@@ -23,18 +24,18 @@ public class BudgetAlertService {
     private final UserRepository users;
     private final AccountsRepository accounts;
     private final BudgetService budgetService;
-    private final NotificationService notifications;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
     private final EntityManager em;
 
     public BudgetAlertService(BudgetRepository budgets, UserRepository users, AccountsRepository accounts,
-                              BudgetService budgetService, NotificationService notifications, Clock clock,
+                              BudgetService budgetService, ApplicationEventPublisher events, Clock clock,
                               EntityManager em) {
         this.budgets = budgets;
         this.users = users;
         this.accounts = accounts;
         this.budgetService = budgetService;
-        this.notifications = notifications;
+        this.events = events;
         this.clock = clock;
         this.em = em;
     }
@@ -90,9 +91,9 @@ public class BudgetAlertService {
         budgets.save(budget);
         String name = HtmlUtils.htmlEscape(budget.getName());
         String currency = HtmlUtils.htmlEscape(budget.getCurrencyCode());
-        notifications.notify(user.getId(), "Budget alert: " + budget.getName().replaceAll("[\\r\\n]+", " "),
+        events.publishEvent(new NotificationService.Alert(user.getId(), "Budget alert: " + budget.getName().replaceAll("[\\r\\n]+", " "),
                 "<p>Your budget <b>" + name + "</b> is at " + spend.percent().stripTrailingZeros().toPlainString() + "%"
                         + (over ? " (over budget)" : "") + ".</p><p>Spent " + spend.spent().toPlainString() + " of "
-                        + budget.getAmount().toPlainString() + " " + currency + ".</p>");
+                        + budget.getAmount().toPlainString() + " " + currency + ".</p>"));
     }
 }

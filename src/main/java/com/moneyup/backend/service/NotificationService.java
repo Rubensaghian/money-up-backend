@@ -3,6 +3,8 @@ package com.moneyup.backend.service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.List;
 import java.util.UUID;
@@ -14,6 +16,14 @@ public class NotificationService {
 
     public NotificationService(List<NotificationChannel> channels) {
         this.channels = channels;
+    }
+
+    /** Published inside a transaction; delivered only after it commits. */
+    public record Alert(UUID userId, String subject, String body) {}
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onAlert(Alert alert) {
+        notify(alert.userId(), alert.subject(), alert.body());
     }
 
     public void notify(UUID userId, String subject, String body) {
