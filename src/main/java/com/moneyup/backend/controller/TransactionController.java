@@ -4,6 +4,7 @@ import com.moneyup.backend.PlaidConnection;
 import com.moneyup.backend.Repository.PlaidConnectionRepository;
 import com.moneyup.backend.dto.AllTransactionResponse;
 import com.moneyup.backend.dto.PlaidWebhookRequest;
+import com.moneyup.backend.service.PlaidService;
 import com.moneyup.backend.service.PlaidWebhookVerificationService;
 import com.moneyup.backend.service.TransactionService;
 import com.moneyup.backend.service.TransactionSyncService;
@@ -27,15 +28,18 @@ public class TransactionController {
     private final PlaidConnectionRepository plaidConnectionRepository;
     private final TransactionSyncService transactionSyncService;
     private final PlaidWebhookVerificationService webhookVerificationService;
+    private final PlaidService plaidService;
     private final JsonMapper jsonMapper;
 
     public TransactionController(TransactionService transactionService, PlaidConnectionRepository plaidConnectionRepository,
                                  TransactionSyncService transactionSyncService,
-                                 PlaidWebhookVerificationService webhookVerificationService, JsonMapper jsonMapper) {
+                                 PlaidWebhookVerificationService webhookVerificationService, PlaidService plaidService,
+                                 JsonMapper jsonMapper) {
         this.transactionService = transactionService;
         this.plaidConnectionRepository = plaidConnectionRepository;
         this.transactionSyncService = transactionSyncService;
         this.webhookVerificationService = webhookVerificationService;
+        this.plaidService = plaidService;
         this.jsonMapper = jsonMapper;
     }
 
@@ -81,6 +85,7 @@ public class TransactionController {
         if (connection != null) {
             try {
                 transactionSyncService.syncTransactions(connection);
+                plaidService.refreshAccountsAfterSync(connection);
             } catch (IOException exception) {
                 log.warn("Could not sync transactions for a verified Plaid webhook", exception);
                 return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();

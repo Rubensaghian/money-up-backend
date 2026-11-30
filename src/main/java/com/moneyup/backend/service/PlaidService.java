@@ -212,4 +212,24 @@ public class PlaidService {
         }
         if (firstFailure != null) throw firstFailure;
     }
+
+    /** Opaque token that changes when this user's synced data changes; the browser polls it instead of Plaid. */
+    @Transactional(readOnly = true)
+    public String getDataVersion(String username) {
+        List<String> parts = plaidConnectionRepository.findAllByUserId(getUser(username).getId()).stream()
+                .sorted(Comparator.comparing(connection -> connection.getId().toString()))
+                .map(connection -> connection.getId() + "|" + connection.getCursor() + "|" + connection.getAccountsLastFetchedAt())
+                .toList();
+        return Integer.toHexString(parts.hashCode()); // shortcut: 32-bit hash, a collision only delays one refresh prompt
+    }
+
+    /** Keeps balances fresh after a webhook sync. Never throws: a failure here must not fail the sync. */
+    public void refreshAccountsAfterSync(PlaidConnection connection) {
+        try {
+            User user = userRepository.findById(connection.getUserId()).orElseThrow();
+            refreshAccounts(connection, user);
+        } catch (Exception exception) {
+            logger.warn("Could not refresh accounts after sync for connection {}", connection.getId(), exception);
+        }
+    }
 }

@@ -5,6 +5,7 @@ import com.moneyup.backend.Repository.PlaidConnectionRepository;
 import com.moneyup.backend.config.PasswordConfig;
 import com.moneyup.backend.config.SecurityConfig;
 import com.moneyup.backend.service.MoneyUpUserDetailsService;
+import com.moneyup.backend.service.PlaidService;
 import com.moneyup.backend.service.PlaidWebhookVerificationService;
 import com.moneyup.backend.service.TransactionService;
 import com.moneyup.backend.service.TransactionSyncService;
@@ -56,11 +57,12 @@ class TransactionControllerTests {
     @Autowired PlaidConnectionRepository connections;
     @Autowired TransactionSyncService sync;
     @Autowired TransactionService transactions;
+    @Autowired PlaidService plaid;
     private MockMvc mvc;
 
     @BeforeEach
     void setup() {
-        reset(verification, connections, sync, transactions);
+        reset(verification, connections, sync, transactions, plaid);
         SecurityContextHolder.clearContext();
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
@@ -80,6 +82,7 @@ class TransactionControllerTests {
         order.verify(verification).verify(eq("signed-token"), aryEq(EVENT.getBytes(StandardCharsets.UTF_8)));
         order.verify(connections).findByItemId("item-123");
         order.verify(sync).syncTransactions(connection);
+        verify(plaid).refreshAccountsAfterSync(connection);
         verifyNoMoreInteractions(connections, sync);
     }
 
@@ -156,6 +159,7 @@ class TransactionControllerTests {
         mvc.perform(post("/api/plaid/webhook").header("Plaid-Verification", "signed-token")
                         .contentType(MediaType.APPLICATION_JSON).content(EVENT))
                 .andExpect(status().isBadGateway());
+        verifyNoInteractions(plaid);
     }
 
     @Test
@@ -183,6 +187,7 @@ class TransactionControllerTests {
         @Bean TransactionService transactions() { return mock(TransactionService.class); }
         @Bean PlaidConnectionRepository connections() { return mock(PlaidConnectionRepository.class); }
         @Bean TransactionSyncService sync() { return mock(TransactionSyncService.class); }
+        @Bean PlaidService plaid() { return mock(PlaidService.class); }
         @Bean PlaidWebhookVerificationService verification() { return mock(PlaidWebhookVerificationService.class); }
         @Bean MoneyUpUserDetailsService userDetailsService() { return mock(MoneyUpUserDetailsService.class); }
         @Bean JsonMapper jsonMapper() { return JsonMapper.builder().build(); }
