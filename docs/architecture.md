@@ -1,0 +1,102 @@
+# Architecture
+
+Spring Boot 4.1 backend (`com.moneyup.backend`), Postgres on Supabase (schema `app`,
+`ddl-auto=validate`, so the schema is changed by hand with `db/migrations/*.sql`).
+
+## Auth and sessions
+
+Server-side session in an HttpOnly cookie. No JWT, no token in browser storage.
+
+| Piece | Where |
+|---|---|
+| Login / signup / CSRF token / logout | `AuthController` (`/api/auth/login`, `/signup`, `/csrf`), logout at `/api/auth/logout` in `SecurityConfig` |
+| Current user | `GET /api/me` (`SessionController`), 401 when no session |
+| Session store | Spring Session JDBC, table `app.spring_session` (`db/migrations/001_spring_session.sql`) |
+| Session fixation | `ChangeSessionIdAuthenticationStrategy` on login and signup |
+| CSRF | `HttpSessionCsrfTokenRepository`; the frontend fetches `/api/auth/csrf` before each mutation. Only `POST /api/plaid/webhook` is exempt |
+
+**Branch note:** Spring Session JDBC and the properties below exist only once
+`feature/durable-sessions` is merged. Without them you get Tomcat's in-memory session
+(30 min idle, lost on restart).
+
+```
+spring.session.jdbc.initialize-schema=never
+spring.session.jdbc.table-name=app.SPRING_SESSION
+server.servlet.session.timeout=7d
+server.servlet.session.cookie.max-age=7d
+server.servlet.session.cookie.http-only=true
+server.servlet.session.cookie.same-site=lax
+server.servlet.session.cookie.secure=${SESSION_COOKIE_SECURE:false}   # prod profile forces true
+```
+
+Why this and not the alternatives:
+- **JWT:** needs refresh and revocation logic, more code, weaker fit for bank data.
+- **Browser storage (localStorage):** readable by any XSS bug. Worst option for bank data.
+- **Server session:** revocable (delete the row), HttpOnly, CSRF already built.
+
+The 7 days is an *idle* timeout: every request extends it. For bank data consider 1-2 days
+(`server.servlet.session.timeout` and `cookie.max-age`).
+
+## Notifications
+
+Abstract (not budget-only). Email is the only channel today (Gmail SMTP, free).
+
+```
+TransactionSyncService.syncTransactions
+  -> saveTransaction (commits)
+  -> BudgetAlertService.onTransactionsSaved(newly ADDED transactions only)   [try/catch, never breaks sync]
+       -> locks each affected budget row, computes spend (BudgetService.spend), applies rules
+       -> publishes NotificationService.Alert event
+  -> after the transaction commits: NotificationService -> every NotificationChannel
+       -> EmailNotificationChannel -> EmailNotificationSender (SMTP)
+```
+
+- **Row lock:** `em.refresh(budget, PESSIMISTIC_WRITE)` serializes overlapping syncs so the same alert is not sent twice.
+- **After commit:** `@TransactionalEventListener(AFTER_COMMIT)`, so a failed commit sends nothing. Channel errors are caught and logged (class and message only, never the body).
+
+### Alert rules (per budget, per period)
+
+Period state is on the budget; it resets when the period start changes.
+
+1. Spend reaches the user's threshold (default **90%**, configurable 1-100): send one alert.
+2. After that, while spend is over budget, the user's frequency decides:
+
+| `notification_frequency` | Behaviour |
+|---|---|
+| `EVERY_TRANSACTION` (default) | alert on every new counted transaction while over budget |
+| `ONCE` | one threshold alert plus one first-over-budget alert per period |
+| `DAILY_DIGEST` | at most one over-budget alert per day (budget clock zone). A cap, **not** a summary email |
+
+A batch that crosses both the threshold and 100% sends one message. Modified transactions never
+trigger alerts. Users with `notifications_enabled=false` get nothing.
+
+### Settings
+
+`GET` / `PATCH /api/settings/notifications` (`NotificationSettingsController`). Always acts on the
+logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `notificationFrequency`
+(`EVERY_TRANSACTION|ONCE|DAILY_DIGEST`), `alertThresholdPercent` (1-100). Frontend: `/settings` page.
+
+### Columns (`db/migrations/002_notifications.sql`)
+
+- `app."user"`: `notifications_enabled`, `notification_frequency`, `alert_threshold_percent`
+- `app.budget`: `alert_period_start`, `alert_threshold_sent`, `last_over_alert_at`
+
+### Add a channel (Telegram, web push, ...)
+
+1. Create a `@Component` that implements `NotificationChannel` (`void send(UUID userId, String subject, String body)`). The body is HTML; strip or convert it if your channel needs plain text.
+2. That is all: `NotificationService` injects `List<NotificationChannel>` and sends through every bean. There is no per-user channel choice yet, so add a user column and a check in your channel if you need one.
+
+## Security measures
+
+| Measure | Where |
+|---|---|
+| Login/signup rate limit: 10/min per IP and 10/min per username, 429 | `config/AuthRateLimitFilter` (in memory, single instance) |
+| Password 8+ chars and max 72 UTF-8 bytes (BCrypt limit), username 3-20 | `SignupRequest`, `LoginRequest`, frontend `SignUp.tsx` |
+| CORS origin from env, default `http://localhost:5173`; no credentials, so cookie auth is same-origin only | `SecurityConfig`, `CORS_ALLOWED_ORIGIN` |
+| Prod profile: secure cookie, `forward-headers-strategy=native`, no stack traces/messages in errors | `application-prod.properties` |
+| Plaid webhook: ES256 JWT, kid format check, `iat` window (5 min, 30 s skew), body SHA-256 match; keys cached 10 min (unknown kid 1 min, bounded) | `PlaidWebhookVerificationService` |
+| Plaid access tokens encrypted at rest (`Encryptors.delux`, secret + salt from env) | `TokenEncryptionConfig` |
+| Budget names HTML-escaped in alert email, CR/LF stripped from subject | `BudgetAlertService` |
+
+The rate limiter uses `getRemoteAddr()`, which is the real client IP only when the proxy is trusted
+by `server.forward-headers-strategy=native`. Behind a second proxy it would see that proxy's IP.
