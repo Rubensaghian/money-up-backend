@@ -27,20 +27,19 @@ statement rolls back the whole file (run the first statement alone to find it).
 
 Locally these come from `backend/.env` (untracked, via `spring.config.import`).
 
-## 3. Hosting plan: PLANNED, NOT YET IMPLEMENTED
+## 3. Hosting: one Render web service (implemented)
 
-There is no `Dockerfile`, `render.yaml` or static-serving config in the repo yet.
+**One Render web service, one domain.** The `Dockerfile` (repo root) is a three-stage build:
+1. Node stage: `git clone` the frontend repo, `npm ci && npm run build`.
+2. JDK 26 stage (`eclipse-temurin:26-jdk`, tag verified to exist): copies the frontend `dist/` into `src/main/resources/static/` and runs `./gradlew bootJar`.
+3. `eclipse-temurin:26-jre` runtime; listens on Render's `PORT`.
 
-**One Render web service, one domain.** The React app is built (`npm run build` in `MoneyUp`, output
-`dist/`) and copied into the jar under `src/main/resources/static/`. Spring Boot serves it, and
-the API runs on the same host.
+The frontend is a separate repo, so the build clones it. Build args: `FRONTEND_REPO` (default `https://github.com/Rubensaghian/MoneyUp.git`) and `FRONTEND_REF` (branch or tag, default `main`). The repo must be public, or the URL needs a token. In Render, set them under the service's Docker build args if you need a different ref. Local check: `docker build -t moneyup .`.
 
-Needed (none done):
-- `Dockerfile`: build frontend, build backend (`./gradlew bootJar`) with `dist/` in static resources. The build uses Java 26; **availability of a Java 26 base image is unverified**.
-- SPA fallback: unknown non-API paths (e.g. `/budgets`) must return `index.html`, otherwise a refresh 404s.
-- Security rules: permit the static files and `/` without login.
-- The Plaid link calls are **not** under `/api`: `POST /generate_link_token`, `POST /swap_public_token`. Keep them routed to Spring (they are in dev via the Vite proxy).
-- `render.yaml` with the env var names above (no values).
+- SPA fallback: `SpaRoutes` forwards the client routes (`/login`, `/signup`, `/accounts`, `/budget`, `/cashflow`, `/settings`, `/transactions`) to `index.html`. The list is explicit so `/api`, `/generate_link_token`, `/swap_public_token` and `/assets` are never hijacked. **Adding a route to `App.tsx` means adding it to `SpaRoutes`.**
+- Security: `SecurityConfig` permits GET on those routes, `/index.html`, `/favicon.ico`, `/assets/**` and root-level `.svg`/`.png`. Everything else, including `/api/**`, is unchanged. `StaticAndSpaAccessTests` covers both.
+- The Plaid link calls are **not** under `/api` (`POST /generate_link_token`, `POST /swap_public_token`); Spring serves them directly, same host.
+- `render.yaml` is the Blueprint: env var names only, secrets are `sync:false`. It has no `healthCheckPath` because there is no public health endpoint.
 
 Why same-domain:
 - Cookie auth: no CORS, no cross-site cookie settings (CORS currently allows no credentials).
@@ -49,7 +48,13 @@ Why same-domain:
 Why not Vercel + Render: it needs rewrites or CORS plus credentials, adds a proxy hop and the IP problem above. Moving the frontend to a CDN later is a few hours of work.
 
 Render notes (not re-verified): the free tier sleeps when idle, so Plaid webhooks are missed and
-the first request is slow. Use a paid instance (about $7/month when last checked). Keep Supabase as the DB.
+the first request is slow. `render.yaml` uses a paid plan (`starter`, about $7/month when last checked). Keep Supabase as the DB.
+
+Remaining manual steps:
+1. Run the DB migrations in Supabase (section 1).
+2. Create the Render account, connect the backend repo, create the Blueprint from `render.yaml`, and fill the `sync:false` env vars.
+3. Plaid dashboard: register the service URL and set `PLAID_WEBHOOK` to `https://<domain>/api/plaid/webhook` (and the allowed redirect/domain for production).
+4. Optional custom domain in Render (DNS CNAME); update `PLAID_WEBHOOK` to match.
 
 ## 4. Rollout
 
