@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BudgetAlertServiceTests {
+    private jakarta.persistence.EntityManager em = mock(jakarta.persistence.EntityManager.class);
     private BudgetService budgetService;
     private NotificationService notifications;
     private BudgetAlertService service;
@@ -29,7 +30,7 @@ class BudgetAlertServiceTests {
         AccountsRepository accounts = mock(AccountsRepository.class);
         budgetService = mock(BudgetService.class);
         notifications = mock(NotificationService.class);
-        service = new BudgetAlertService(budgets, users, accounts, budgetService, notifications, clock);
+        service = new BudgetAlertService(budgets, users, accounts, budgetService, notifications, clock, em);
         user = new User();
         user.setId(UUID.randomUUID());
         budget = new Budget();
@@ -59,6 +60,11 @@ class BudgetAlertServiceTests {
 
     private void expectSent(int times) {
         verify(notifications, times(times)).notify(eq(user.getId()), anyString(), anyString());
+    }
+
+    @Test void locksBudgetRowBeforeEvaluating() {
+        spent("90"); run();
+        verify(em).refresh(budget, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
     }
 
     @Test void belowThresholdSendsNothing() { spent("89"); run(); expectSent(0); }

@@ -2,6 +2,8 @@ package com.moneyup.backend.service;
 
 import com.moneyup.backend.*;
 import com.moneyup.backend.Repository.*;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
@@ -23,15 +25,18 @@ public class BudgetAlertService {
     private final BudgetService budgetService;
     private final NotificationService notifications;
     private final Clock clock;
+    private final EntityManager em;
 
     public BudgetAlertService(BudgetRepository budgets, UserRepository users, AccountsRepository accounts,
-                              BudgetService budgetService, NotificationService notifications, Clock clock) {
+                              BudgetService budgetService, NotificationService notifications, Clock clock,
+                              EntityManager em) {
         this.budgets = budgets;
         this.users = users;
         this.accounts = accounts;
         this.budgetService = budgetService;
         this.notifications = notifications;
         this.clock = clock;
+        this.em = em;
     }
 
     /** Call after newly ADDED transactions are committed. */
@@ -52,6 +57,8 @@ public class BudgetAlertService {
     }
 
     private void evaluate(Budget budget) {
+        // Row lock until commit serializes overlapping syncs; refresh so we see the other sync's alert state.
+        em.refresh(budget, LockModeType.PESSIMISTIC_WRITE);
         User user = users.findById(budget.getUserId()).orElse(null);
         if (user == null || !user.isNotificationsEnabled()) return;
         BudgetService.Spend spend = budgetService.spend(budget, accounts.findAllById(budget.getAccountIds()));
