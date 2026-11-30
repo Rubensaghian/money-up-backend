@@ -3,6 +3,7 @@ package com.moneyup.backend.config;
 import com.moneyup.backend.service.MoneyUpUserDetailsService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.NonNull;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -31,9 +32,13 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
     private final MoneyUpUserDetailsService userDetailsService;
+    private final String[] allowedOrigins;
 
-    public SecurityConfig(MoneyUpUserDetailsService userDetailsService) {
+    public SecurityConfig(
+            MoneyUpUserDetailsService userDetailsService,
+            @Value("${CORS_ALLOWED_ORIGIN:http://localhost:5173}") String[] allowedOrigins) {
         this.userDetailsService = userDetailsService;
+        this.allowedOrigins = allowedOrigins;
     }
 
     @Bean
@@ -114,7 +119,7 @@ public class SecurityConfig {
             @Override
             public void addCorsMappings(@NonNull CorsRegistry registry) {
                 registry.addMapping("/api/**")
-                        .allowedOrigins("http://localhost:5173")
+                        .allowedOrigins(allowedOrigins)
                         .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE",  "OPTIONS");
             }
         };
