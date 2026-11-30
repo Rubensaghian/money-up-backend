@@ -6,12 +6,16 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface BudgetRepository extends JpaRepository<Budget, UUID> {
     List<Budget> findAllByUserIdOrderByNameAsc(UUID userId);
+
+    @Query("select distinct b from Budget b join b.accountIds a where a in :accountIds")
+    List<Budget> findAllByAccountIds(Collection<UUID> accountIds);
 
     Optional<Budget> findByIdAndUserId(UUID id, UUID userId);
 

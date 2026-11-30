@@ -43,4 +43,20 @@ public class User {
     @Getter
     @Setter
     private String email;
+
+    @Column(name = "notifications_enabled", nullable = false)
+    @Getter
+    @Setter
+    private boolean notificationsEnabled = true;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "notification_frequency", nullable = false, columnDefinition = "text")
+    @Getter
+    @Setter
+    private NotificationFrequency notificationFrequency = NotificationFrequency.EVERY_TRANSACTION;
+
+    @Column(name = "alert_threshold_percent", nullable = false)
+    @Getter
+    @Setter
+    private int alertThresholdPercent = 90;
 }

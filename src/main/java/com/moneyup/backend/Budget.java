@@ -5,6 +5,8 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +35,16 @@ public class Budget {
 
     @Column(name = "currency_code", nullable = false, columnDefinition = "text")
     private String currencyCode;
+
+    // Alert state for the current period; reset when the period changes.
+    @Column(name = "alert_period_start")
+    private LocalDate alertPeriodStart;
+
+    @Column(name = "alert_threshold_sent", nullable = false)
+    private boolean alertThresholdSent;
+
+    @Column(name = "last_over_alert_at")
+    private Instant lastOverAlertAt;
 
     @ElementCollection
     @CollectionTable(name = "budget_accounts", joinColumns = @JoinColumn(name = "budget_id"))
