@@ -137,6 +137,30 @@ class PlaidWebhookVerificationServiceTests {
     }
 
     @Test
+    void cachesKeysAndUnknownKidsAndRejectsGarbageKidsWithoutCallingPlaid() throws Exception {
+        String token = signed(claims(Instant.now(), hash(BODY)));
+        assertTrue(service.verify(token, BODY));
+        assertTrue(service.verify(token, BODY));
+        verify(api, times(1)).webhookVerificationKeyGet(any());
+
+        when(keyCall.execute()).thenReturn(Response.error(400,
+                ResponseBody.create("{}", MediaType.get("application/json"))));
+        ECKey other = new ECKeyGenerator(Curve.P_256).keyID("unknown-kid").generate();
+        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.ES256).keyID("unknown-kid").build(),
+                claims(Instant.now(), hash(BODY)));
+        jwt.sign(new ECDSASigner(other));
+        assertFalse(service.verify(jwt.serialize(), BODY));
+        assertFalse(service.verify(jwt.serialize(), BODY));
+        verify(api, times(2)).webhookVerificationKeyGet(any());
+
+        SignedJWT garbage = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.ES256).keyID("x".repeat(65)).build(),
+                claims(Instant.now(), hash(BODY)));
+        garbage.sign(new ECDSASigner(other));
+        assertFalse(service.verify(garbage.serialize(), BODY));
+        verify(api, times(2)).webhookVerificationKeyGet(any());
+    }
+
+    @Test
     void reportsPlaidOutagesAsAnOperationalFailure() throws Exception {
         String token = signed(claims(Instant.now(), hash(BODY)));
         when(keyCall.execute()).thenThrow(new IOException("network unavailable"));

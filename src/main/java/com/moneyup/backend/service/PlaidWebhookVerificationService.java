@@ -23,12 +23,28 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 @Service
 public class PlaidWebhookVerificationService {
     private static final Duration MAX_AGE = Duration.ofMinutes(5);
     private static final Duration CLOCK_SKEW = Duration.ofSeconds(30);
 
+    private static final Pattern KID_FORMAT = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
+    private static final Duration KEY_TTL = Duration.ofMinutes(10);
+    private static final Duration UNKNOWN_TTL = Duration.ofMinutes(1);
+
+    private record Cached(JWKPublicKey key, Instant expires) {}
+
+    // kid -> key (null key = Plaid said unknown); bounded so garbage kids cannot grow it.
+    private final Map<String, Cached> cache = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Cached> eldest) {
+            return size() > 100;
+        }
+    };
     private final PlaidApi plaidApi;
 
     public PlaidWebhookVerificationService(PlaidApi plaidApi) {
@@ -44,7 +60,7 @@ public class PlaidWebhookVerificationService {
             SignedJWT jwt = SignedJWT.parse(token);
             String keyId = jwt.getHeader().getKeyID();
             if (!JWSAlgorithm.ES256.equals(jwt.getHeader().getAlgorithm())
-                    || keyId == null || keyId.isBlank()) {
+                    || keyId == null || !KID_FORMAT.matcher(keyId).matches()) {
                 return false;
             }
 
@@ -82,6 +98,19 @@ public class PlaidWebhookVerificationService {
     }
 
     private JWKPublicKey getVerificationKey(String keyId) throws IOException {
+        Instant now = Instant.now();
+        synchronized (cache) {
+            Cached hit = cache.get(keyId);
+            if (hit != null && hit.expires().isAfter(now)) return hit.key();
+        }
+        JWKPublicKey key = fetchVerificationKey(keyId);
+        synchronized (cache) {
+            cache.put(keyId, new Cached(key, now.plus(key == null ? UNKNOWN_TTL : KEY_TTL)));
+        }
+        return key;
+    }
+
+    private JWKPublicKey fetchVerificationKey(String keyId) throws IOException {
         Response<WebhookVerificationKeyGetResponse> response = plaidApi.webhookVerificationKeyGet(
                 new WebhookVerificationKeyGetRequest().keyId(keyId)).execute();
 
