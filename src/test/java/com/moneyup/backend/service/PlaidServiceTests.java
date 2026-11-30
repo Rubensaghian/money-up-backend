@@ -107,6 +107,31 @@ class PlaidServiceTests {
     }
 
     @Test
+    void refreshAfterSyncSwallowsProviderFailures() throws Exception {
+        PlaidConnection connection = connection("item-one");
+        connection.setUserId(user.getId());
+        when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        Call<AccountsGetResponse> call = mock(Call.class);
+        when(call.execute()).thenThrow(new IOException("Plaid down"));
+        when(api.accountsGet(any())).thenReturn(call);
+
+        assertDoesNotThrow(() -> service.refreshAccountsAfterSync(connection));
+        verifyNoInteractions(snapshots);
+    }
+
+    @Test
+    void dataVersionChangesWithTheSyncCursorAndNeverContainsIt() {
+        PlaidConnection connection = connection("item-one");
+        connection.setCursor("secret-cursor-1");
+        when(connections.findAllByUserId(user.getId())).thenReturn(List.of(connection));
+        String before = service.getDataVersion("alice");
+        connection.setCursor("secret-cursor-2");
+
+        assertNotEquals(before, service.getDataVersion("alice"));
+        assertFalse(before.contains("cursor"));
+    }
+
+    @Test
     void missingInstitutionNameIsResolvedBeforeSavingAccounts() throws Exception {
         PlaidConnection connection = connection("item-one");
         connection.setInstitutionName(null);

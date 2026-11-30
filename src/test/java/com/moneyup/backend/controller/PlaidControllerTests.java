@@ -90,6 +90,23 @@ class PlaidControllerTests {
     }
 
     @Test
+    void dataVersionRequiresAuthentication() throws Exception {
+        mvc.perform(get("/api/data-version")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void dataVersionIsScopedToTheSignedInUserAndNeverCallsPlaid() throws Exception {
+        when(service.getDataVersion("alice")).thenReturn("abc123");
+        mvc.perform(get("/api/data-version").param("username", "bob").session(authenticatedSession()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.version").value("abc123"));
+        verify(service).getDataVersion("alice");
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
     void noConnectionsIsAnEmptyJsonList() throws Exception {
         when(service.getAccounts("alice")).thenReturn(List.of());
         mvc.perform(get("/api/accounts").session(authenticatedSession()))

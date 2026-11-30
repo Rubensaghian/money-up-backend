@@ -52,6 +52,12 @@ public class PlaidController {
                 .body(plaidService.getAccounts(authentication.getName()));
     }
 
+    @GetMapping("/api/data-version")
+    public ResponseEntity<Map<String, String>> getDataVersion(Authentication authentication) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(Map.of("version", plaidService.getDataVersion(authentication.getName())));
+    }
+
     @PostMapping("/api/accounts/refresh")
     public ResponseEntity<List<PlaidConnectionResponse>> refreshAccounts(Authentication authentication) throws IOException {
         plaidService.refreshAccounts(authentication.getName());
