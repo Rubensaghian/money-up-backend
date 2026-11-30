@@ -201,19 +201,6 @@ public class PlaidService {
         return value != null && !value.isBlank();
     }
 
-    public void refreshAccounts(String username) throws IOException {
-        User user = getUser(username);
-        IOException firstFailure = null;
-        for (PlaidConnection connection : plaidConnectionRepository.findAllByUserId(user.getId())) {
-            try {
-                refreshAccounts(connection, user);
-            } catch (IOException exception) {
-                if (firstFailure == null) firstFailure = exception;
-            }
-        }
-        if (firstFailure != null) throw firstFailure;
-    }
-
     /** Opaque token that changes when this user's synced data changes; the browser polls it instead of Plaid. */
     @Transactional(readOnly = true)
     public String getDataVersion(String username) {

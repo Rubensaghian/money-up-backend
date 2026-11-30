@@ -86,7 +86,6 @@ class PlaidControllerTests {
                 .andExpect(jsonPath("$[0].userId").doesNotExist())
                 .andExpect(jsonPath("$[0].accounts[0].plaidAccountId").doesNotExist());
         verify(service).getAccounts("alice");
-        verify(service, never()).refreshAccounts(anyString());
     }
 
     @Test
@@ -112,39 +111,6 @@ class PlaidControllerTests {
         mvc.perform(get("/api/accounts").session(authenticatedSession()))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
-    }
-
-    @Test
-    void refreshRequiresCsrfBeforeCallingPlaid() throws Exception {
-        mvc.perform(post("/api/accounts/refresh").session(authenticatedSession()))
-                .andExpect(status().isForbidden());
-        verifyNoInteractions(service);
-    }
-
-    @Test
-    void refreshUsesTheSignedInUsernameAndReturnsTheSavedList() throws Exception {
-        MockHttpSession session = authenticatedSession();
-        CsrfToken csrf = csrf(session);
-        when(service.getAccounts("alice")).thenReturn(List.of());
-
-        mvc.perform(post("/api/accounts/refresh").session(session)
-                        .header(csrf.getHeaderName(), csrf.getToken()))
-                .andExpect(status().isOk())
-                .andExpect(content().json("[]"));
-        verify(service).refreshAccounts("alice");
-        verify(service).getAccounts("alice");
-    }
-
-    @Test
-    void providerFailureReturnsAUsefulJsonError() throws Exception {
-        MockHttpSession session = authenticatedSession();
-        CsrfToken csrf = csrf(session);
-        doThrow(new IOException("Provider failure")).when(service).refreshAccounts("alice");
-
-        mvc.perform(post("/api/accounts/refresh").session(session)
-                        .header(csrf.getHeaderName(), csrf.getToken()))
-                .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.message").value("Could not retrieve bank data from Plaid. Please try again."));
     }
 
     @Test

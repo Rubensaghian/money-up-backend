@@ -95,12 +95,11 @@ class PlaidServiceTests {
     @Test
     void refreshDecryptsTheTokenAndPassesTheOwnerToSnapshotStorage() throws Exception {
         PlaidConnection connection = connection("item-one");
-        when(connections.findAllByUserId(user.getId())).thenReturn(List.of(connection));
         AccountsGetResponse response = new AccountsGetResponse().accounts(List.of());
         Call<AccountsGetResponse> call = success(response);
         when(api.accountsGet(any())).thenReturn(call);
 
-        service.refreshAccounts("alice");
+        service.refreshAccounts(connection, user);
 
         verify(api).accountsGet(argThat(request -> "access-test".equals(request.getAccessToken())));
         verify(snapshots).saveSnapshot(connection.getId(), user.getId(), response);
@@ -201,31 +200,12 @@ class PlaidServiceTests {
     }
 
     @Test
-    void aFailedBankDoesNotPreventAnotherBankFromRefreshing() throws Exception {
-        PlaidConnection first = connection("item-one");
-        PlaidConnection second = connection("item-two");
-        when(connections.findAllByUserId(user.getId())).thenReturn(List.of(first, second));
-        Call<AccountsGetResponse> failed = call();
-        when(failed.execute()).thenThrow(new IOException("Bank unavailable"));
-        AccountsGetResponse response = new AccountsGetResponse().accounts(List.of());
-        Call<AccountsGetResponse> healthy = success(response);
-        when(api.accountsGet(any())).thenReturn(failed).thenReturn(healthy);
-
-        assertThrows(IOException.class, () -> service.refreshAccounts("alice"));
-
-        verify(snapshots, never()).saveSnapshot(eq(first.getId()), any(), any());
-        verify(snapshots).saveSnapshot(second.getId(), user.getId(), response);
-        verifyNoInteractions(accounts);
-    }
-
-    @Test
     void anEmptyPlaidResponseDoesNotOverwriteTheSavedSnapshot() throws Exception {
         PlaidConnection connection = connection("item-one");
-        when(connections.findAllByUserId(user.getId())).thenReturn(List.of(connection));
         Call<AccountsGetResponse> call = success(null);
         when(api.accountsGet(any())).thenReturn(call);
 
-        assertThrows(IOException.class, () -> service.refreshAccounts("alice"));
+        assertThrows(IOException.class, () -> service.refreshAccounts(connection, user));
         verifyNoInteractions(accounts, snapshots);
     }
 
