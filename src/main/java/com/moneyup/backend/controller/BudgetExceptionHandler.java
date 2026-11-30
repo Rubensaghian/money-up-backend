@@ -11,7 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
-@RestControllerAdvice(assignableTypes = BudgetController.class)
+@RestControllerAdvice(assignableTypes = {BudgetController.class, NotificationSettingsController.class})
 public class BudgetExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, String>> requestFailed(ResponseStatusException exception) {
