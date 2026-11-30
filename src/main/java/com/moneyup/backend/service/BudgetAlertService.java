@@ -80,7 +80,7 @@ public class BudgetAlertService {
         } else {
             send = switch (user.getNotificationFrequency()) {
                 case EVERY_TRANSACTION -> true;
-                case ONCE -> false;
+                case ONCE -> budget.getLastOverAlertAt() == null;
                 case DAILY_DIGEST -> budget.getLastOverAlertAt() == null
                         || !budget.getLastOverAlertAt().atZone(clock.getZone()).toLocalDate()
                         .equals(now.atZone(clock.getZone()).toLocalDate());

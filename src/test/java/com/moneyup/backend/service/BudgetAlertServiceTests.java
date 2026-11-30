@@ -85,9 +85,16 @@ class BudgetAlertServiceTests {
 
     @Test void everyTransactionSendsWhileOver() { spent("90"); run(); spent("120"); run(); spent("130"); run(); expectSent(3); }
 
-    @Test void onceSuppressesOverAlerts() {
+    @Test void onceSendsThresholdThenFirstOverThenNothingUntilNextPeriod() {
         user.setNotificationFrequency(NotificationFrequency.ONCE);
-        spent("90"); run(); spent("120"); run(); expectSent(1);
+        spent("90"); run(); spent("120"); run(); spent("130"); run(); expectSent(2);
+        budget.setAlertPeriodStart(periodStart.minusMonths(1)); // new period resets
+        spent("95"); run(); expectSent(3);
+    }
+
+    @Test void onceWithBatchCrossingBothSendsOnlyOneThenNoMore() {
+        user.setNotificationFrequency(NotificationFrequency.ONCE);
+        spent("150"); run(); spent("160"); run(); expectSent(1);
     }
 
     @Test void dailyDigestCapsPerDayAndResumesNextDay() {
