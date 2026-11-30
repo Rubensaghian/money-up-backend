@@ -110,12 +110,13 @@ class PlaidServiceTests {
     void refreshAfterSyncSwallowsProviderFailures() throws Exception {
         PlaidConnection connection = connection("item-one");
         connection.setUserId(user.getId());
+        when(connections.findById(connection.getId())).thenReturn(Optional.of(connection));
         when(users.findById(user.getId())).thenReturn(Optional.of(user));
         Call<AccountsGetResponse> call = mock(Call.class);
         when(call.execute()).thenThrow(new IOException("Plaid down"));
         when(api.accountsGet(any())).thenReturn(call);
 
-        assertDoesNotThrow(() -> service.refreshAccountsAfterSync(connection));
+        assertDoesNotThrow(() -> service.refreshAccountsAfterSync(connection.getId()));
         verifyNoInteractions(snapshots);
     }
 

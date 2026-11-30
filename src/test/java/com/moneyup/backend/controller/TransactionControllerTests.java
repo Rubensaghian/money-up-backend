@@ -32,6 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.*;
@@ -72,6 +73,7 @@ class TransactionControllerTests {
     void verifiedWebhookWorksWithoutLoginOrCsrfAndSyncsOnlyItsItem() throws Exception {
         acceptSignature();
         PlaidConnection connection = new PlaidConnection();
+        connection.setId(UUID.randomUUID());
         when(connections.findByItemId("item-123")).thenReturn(Optional.of(connection));
 
         mvc.perform(post("/api/plaid/webhook").header("Plaid-Verification", "signed-token")
@@ -82,7 +84,7 @@ class TransactionControllerTests {
         order.verify(verification).verify(eq("signed-token"), aryEq(EVENT.getBytes(StandardCharsets.UTF_8)));
         order.verify(connections).findByItemId("item-123");
         order.verify(sync).syncTransactions(connection);
-        verify(plaid).refreshAccountsAfterSync(connection);
+        verify(plaid).refreshAccountsAfterSync(connection.getId()); // by id: runs @Async on another thread
         verifyNoMoreInteractions(connections, sync);
     }
 

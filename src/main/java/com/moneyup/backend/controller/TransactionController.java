@@ -85,7 +85,7 @@ public class TransactionController {
         if (connection != null) {
             try {
                 transactionSyncService.syncTransactions(connection);
-                plaidService.refreshAccountsAfterSync(connection);
+                plaidService.refreshAccountsAfterSync(connection.getId()); // @Async: replies to Plaid without waiting
             } catch (IOException exception) {
                 log.warn("Could not sync transactions for a verified Plaid webhook", exception);
                 return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
