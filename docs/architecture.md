@@ -36,6 +36,8 @@ Why this and not the alternatives:
 
 The 7 days is an *idle* timeout: every request extends it. For bank data consider 1-2 days
 (`server.servlet.session.timeout` and `cookie.max-age`).
+`AbsoluteSessionTimeoutFilter` also caps a session's total age at `moneyup.session.absolute-timeout` (default 30d)
+no matter how active it is; protected routes then answer 401.
 
 ## Notifications
 
