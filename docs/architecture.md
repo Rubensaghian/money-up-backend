@@ -100,3 +100,25 @@ logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `no
 
 The rate limiter uses `getRemoteAddr()`, which is the real client IP only when the proxy is trusted
 by `server.forward-headers-strategy=native`. Behind a second proxy it would see that proxy's IP.
+
+## Manual sync (operator only)
+
+There is no HTTP endpoint for this. Starting the app with `--moneyup.sync-all=true` runs a one-shot job
+(`SyncAllRunner`): for every Plaid connection of every user it updates the item's webhook to `plaid.webhook`
+(Plaid `/item/webhook/update`), then runs `TransactionSyncService.syncTransactions`. A failure on one connection is
+logged (connection id and Plaid error code/type, never tokens) and does not stop the rest. It logs
+`connections / synced / failed` and exits with code 0 if all succeeded, 1 otherwise. Without the flag nothing runs.
+
+Local run (set the same env var names as production: `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`,
+`SPRING_DATASOURCE_PASSWORD`, the Plaid and token-encryption variables; `PLAID_WEBHOOK` must be the production
+webhook URL because it is written to Plaid):
+
+```
+SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=2 \
+./gradlew bootRun --args='--moneyup.sync-all=true --spring.main.web-application-type=none'
+```
+
+Keep the pool at 2: the Supabase session pooler allows only 15 clients. The same flags work with
+`java -jar app.jar ...`, so it can also run as a Render Cron Job or one-off job using the same Docker image.
+
+A large catch-up sync can send a burst of budget alert emails (at most one per budget per batch).
