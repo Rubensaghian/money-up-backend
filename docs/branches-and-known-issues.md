@@ -8,7 +8,7 @@ None of these are pushed or merged. Merge them yourself, in this order.
 |---|---|---|---|
 | 1 | `feature/durable-sessions` | `main` | Spring Session JDBC, 7-day cookie, `001_spring_session.sql` |
 | 2 | `feature/budget-notifications` | `main` | notification service, alert rules, settings endpoint, mail starter and SMTP settings, `002_notifications.sql` |
-| 3 | `fix/deploy-blockers` | 2 | prod profile, env CORS origin, auth rate limiting, password limits, `db/README.md` |
+| 3 | `fix/deploy-blockers` | 2 | prod profile, env CORS origin, auth rate limiting, password limits |
 | 4 | `fix/should-fix` | 3 | alert row lock, after-commit send, `ONCE` semantics, `PLAID_ENV`, webhook key cache, opt-in DB test |
 | 5 | `docs/architecture-and-deploy` | 4 | these docs |
 
