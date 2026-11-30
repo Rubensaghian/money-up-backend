@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -121,8 +122,8 @@ public class BudgetService {
         budget.getAccountIds().addAll(request.accountIds());
     }
 
-    private BudgetDetailResponse detail(Budget budget, Map<UUID, PlaidConnection> ownedConnections) {
-        List<Accounts> selected = ownedAccounts(budget.getAccountIds(), ownedConnections);
+    /** Counted spend for the budget's current period over the given (already ownership-checked) accounts. */
+    public Spend spend(Budget budget, List<Accounts> selected) {
         Map<UUID, Accounts> byId = selected.stream().collect(Collectors.toMap(Accounts::getId, Function.identity()));
         Period period = currentPeriod(budget.getInterval());
         List<Transaction> saved = selected.isEmpty() ? List.of()
@@ -151,6 +152,18 @@ public class BudgetService {
                     byId.get(transaction.getAccountId()).getName(), transaction.getMerchantName(), transaction.getDate(),
                     transaction.getAmount(), transactionCurrency, excluded, treatment));
         }
+        BigDecimal percent = budget.getAmount().signum() <= 0 ? BigDecimal.ZERO
+                : spent.multiply(BigDecimal.valueOf(100)).divide(budget.getAmount(), 2, RoundingMode.DOWN);
+        return new Spend(spent, percent, period, rows, hidden);
+    }
+
+    private BudgetDetailResponse detail(Budget budget, Map<UUID, PlaidConnection> ownedConnections) {
+        List<Accounts> selected = ownedAccounts(budget.getAccountIds(), ownedConnections);
+        Spend spend = spend(budget, selected);
+        Period period = spend.period();
+        BigDecimal spent = spend.spent();
+        List<BudgetTransactionResponse> rows = spend.rows();
+        int hidden = spend.hidden();
         List<BudgetAccountResponse> accountResponses = selected.stream()
                 .sorted(Comparator.comparing(Accounts::getName).thenComparing(Accounts::getId))
                 .map(account -> new BudgetAccountResponse(account.getId(), account.getName(),
@@ -212,5 +225,7 @@ public class BudgetService {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "The budget or transaction was not found.");
     }
 
-    private record Period(LocalDate start, LocalDate endExclusive) {}
+    public record Period(LocalDate start, LocalDate endExclusive) {}
+
+    public record Spend(BigDecimal spent, BigDecimal percent, Period period, List<BudgetTransactionResponse> rows, int hidden) {}
 }

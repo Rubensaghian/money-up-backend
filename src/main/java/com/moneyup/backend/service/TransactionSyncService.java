@@ -13,6 +13,8 @@ import com.plaid.client.request.PlaidApi;
 import lombok.NonNull;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import retrofit2.Response;
 
 import java.io.IOException;
@@ -24,23 +26,27 @@ import java.util.UUID;
 
 @Service
 public class TransactionSyncService {
+    private static final Logger log = LoggerFactory.getLogger(TransactionSyncService.class);
 
     private final PlaidApi plaidClient;
     private final TextEncryptor tokenEncryptor;
     private final TransactionRepository transactionRepository;
     private final AccountsRepository accountsRepository;
     private final TransactionSaveService transactionSaveService;
+    private final BudgetAlertService budgetAlertService;
 
     public TransactionSyncService(PlaidApi plaidClient,
                                   PlaidConnectionRepository plaidConnectionRepository,
                                   TextEncryptor tokenEncryptor,
                                   TransactionRepository transactionRepository,
-                                  AccountsRepository accountsRepository, TransactionSaveService transactionSaveService) {
+                                  AccountsRepository accountsRepository, TransactionSaveService transactionSaveService,
+                                  BudgetAlertService budgetAlertService) {
         this.plaidClient = plaidClient;
         this.tokenEncryptor = tokenEncryptor;
         this.transactionRepository = transactionRepository;
         this.accountsRepository = accountsRepository;
         this.transactionSaveService = transactionSaveService;
+        this.budgetAlertService = budgetAlertService;
     }
 
     public void syncTransactions(PlaidConnection connection) throws IOException {
@@ -60,13 +66,14 @@ public class TransactionSyncService {
 
         List<com.moneyup.backend.Transaction> transactionsToUpdate = new ArrayList<>();
         List<com.moneyup.backend.Transaction> transactionsToDelete = new ArrayList<>();
+        List<com.moneyup.backend.Transaction> newTransactions = new ArrayList<>();
 
         if (!response.isSuccessful() || body == null) {
             throw new IOException("Plaid transactions sync request failed with status: " + response.code());
         }
 
-        handleUpdateTransactions(body.getAdded(), connection, transactionsToUpdate);
-        handleUpdateTransactions(body.getModified(), connection, transactionsToUpdate);
+        handleUpdateTransactions(body.getAdded(), connection, transactionsToUpdate, newTransactions);
+        handleUpdateTransactions(body.getModified(), connection, transactionsToUpdate, null);
         handleDeletedTransactions(body.getRemoved(), connection, transactionsToDelete);
 
         while (body.getHasMore()) {
@@ -79,17 +86,24 @@ public class TransactionSyncService {
                 throw new IOException("Plaid transactions sync request failed with status: " + response.code());
             }
 
-            handleUpdateTransactions(body.getAdded(), connection, transactionsToUpdate);
-            handleUpdateTransactions(body.getModified(), connection, transactionsToUpdate);
+            handleUpdateTransactions(body.getAdded(), connection, transactionsToUpdate, newTransactions);
+            handleUpdateTransactions(body.getModified(), connection, transactionsToUpdate, null);
             handleDeletedTransactions(body.getRemoved(), connection, transactionsToDelete);
         }
 
         transactionSaveService.saveTransaction(
                 transactionsToUpdate, transactionsToDelete, body.getNextCursor(), connection);
+
+        try {
+            budgetAlertService.onTransactionsSaved(newTransactions);
+        } catch (Exception e) {
+            log.warn("Budget alert evaluation failed: {}", e.toString()); // never break sync
+        }
     }
 
     private void handleUpdateTransactions(@NonNull List<Transaction> update, PlaidConnection connection,
-                                         List<com.moneyup.backend.Transaction> transactionsToUpdate) throws IOException {
+                                         List<com.moneyup.backend.Transaction> transactionsToUpdate,
+                                         List<com.moneyup.backend.Transaction> newTransactions) throws IOException {
         if (update.isEmpty()) return;
 
         for (Transaction transaction : update) {
@@ -99,8 +113,10 @@ public class TransactionSyncService {
             UUID accountId = accounts.getId();
             String plaidTransactionId = transaction.getTransactionId();
 
-            com.moneyup.backend.Transaction transactionToChange = transactionRepository.findByAccountIdAndPlaidTransactionId(accountId, plaidTransactionId)
-                    .orElse(new com.moneyup.backend.Transaction());
+            Optional<com.moneyup.backend.Transaction> existing =
+                    transactionRepository.findByAccountIdAndPlaidTransactionId(accountId, plaidTransactionId);
+            com.moneyup.backend.Transaction transactionToChange = existing.orElseGet(com.moneyup.backend.Transaction::new);
+            if (existing.isEmpty() && newTransactions != null) newTransactions.add(transactionToChange);
 
             transactionToChange.setAccountId(accountId);
             transactionToChange.setPlaidTransactionId(plaidTransactionId);
