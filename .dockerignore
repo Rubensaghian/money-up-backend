@@ -1,0 +1,6 @@
+build/
+.gradle/
+.env
+.git/
+db/
+docs/
