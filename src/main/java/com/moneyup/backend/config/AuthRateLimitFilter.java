@@ -46,7 +46,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
         return !"POST".equals(request.getMethod())
-                || !(path.equals("/api/auth/login") || path.equals("/api/auth/signup"));
+                || !(path.equals("/api/auth/login") || path.equals("/api/auth/signup")
+                || path.equals("/api/auth/forgot-password") || path.equals("/api/auth/reset-password"));
     }
 
     @Override

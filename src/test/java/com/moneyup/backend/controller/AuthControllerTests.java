@@ -5,6 +5,7 @@ import com.moneyup.backend.User;
 import com.moneyup.backend.config.PasswordConfig;
 import com.moneyup.backend.config.SecurityConfig;
 import com.moneyup.backend.service.MoneyUpUserDetailsService;
+import com.moneyup.backend.service.PasswordResetService;
 import com.moneyup.backend.service.UserService;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.BeforeEach;
@@ -91,6 +92,19 @@ class AuthControllerTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.headerName").value("X-CSRF-TOKEN"))
                 .andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
+    @Test
+    void passwordResetEndpointsArePublicAndValidateInput() throws Exception {
+        Token csrf = csrf(null);
+        mvc.perform(jsonPost("/api/auth/forgot-password", "{\"email\":\"alice@example.com\"}", csrf))
+                .andExpect(status().isNoContent());
+        mvc.perform(jsonPost("/api/auth/forgot-password", "{\"email\":\"nope\"}", csrf))
+                .andExpect(status().isBadRequest());
+        mvc.perform(jsonPost("/api/auth/reset-password", "{\"token\":\"t\",\"password\":\"new-password\"}", csrf))
+                .andExpect(status().isNoContent());
+        mvc.perform(jsonPost("/api/auth/reset-password", "{\"token\":\"t\",\"password\":\"short\"}", csrf))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -296,6 +310,7 @@ class AuthControllerTests {
             UserService.class, MoneyUpUserDetailsService.class, ProtectedController.class})
     static class Config {
         @Bean UserRepository repository() { return mock(UserRepository.class); }
+        @Bean PasswordResetService passwordResetService() { return mock(PasswordResetService.class); }
     }
 
     @RestController

@@ -40,7 +40,7 @@ class StaticAndSpaAccessTests {
 
     @Test
     void clientRoutesForwardToIndexWithoutLogin() throws Exception {
-        for (String path : new String[]{"/login", "/signup", "/accounts", "/budget", "/cashflow", "/settings", "/transactions", "/profile"}) {
+        for (String path : new String[]{"/login", "/signup", "/accounts", "/budget", "/cashflow", "/settings", "/transactions", "/profile", "/reset-password"}) {
             mvc.perform(get(path)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
         }
     }

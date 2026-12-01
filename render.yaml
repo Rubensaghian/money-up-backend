@@ -31,3 +31,5 @@ services:
         sync: false
       - key: NOTIFICATION_PASS
         sync: false
+      - key: FRONTEND_URL
+        sync: false
