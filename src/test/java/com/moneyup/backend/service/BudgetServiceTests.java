@@ -29,6 +29,7 @@ class BudgetServiceTests {
     private Accounts checking;
     private Accounts card;
     private Budget budget;
+    private DataCache cache;
 
     @BeforeEach
     void setup() {
@@ -37,8 +38,9 @@ class BudgetServiceTests {
         accounts = mock(AccountsRepository.class);
         connections = mock(PlaidConnectionRepository.class);
         transactions = mock(TransactionRepository.class);
+        cache = new DataCache(users, connections);
         service = new BudgetService(budgets, users, accounts, connections, transactions,
-                Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC), cache);
         user = new User();
         user.setId(UUID.randomUUID());
         when(users.findByUsername("alice")).thenReturn(Optional.of(user));
@@ -212,6 +214,7 @@ class BudgetServiceTests {
                 BudgetInterval.YEARLY, new LocalDate[]{LocalDate.of(2026, 1, 1), LocalDate.of(2027, 1, 1)});
         expected.forEach((interval, dates) -> {
             clearInvocations(transactions);
+            cache.evict("alice"); // the test edits the budget in place, which a real update would evict
             budget.setInterval(interval);
             var result = service.getBudget(budget.getId(), "alice").budget();
             assertEquals(dates[0], result.periodStart());
@@ -223,7 +226,8 @@ class BudgetServiceTests {
     @Test
     void calendarPeriodsUseTheConfiguredTimeZone() {
         service = new BudgetService(budgets, users, accounts, connections, transactions,
-                Clock.fixed(Instant.parse("2026-12-01T00:30:00Z"), ZoneId.of("America/Los_Angeles")));
+                Clock.fixed(Instant.parse("2026-12-01T00:30:00Z"), ZoneId.of("America/Los_Angeles")),
+                new DataCache(users, connections));
         var result = service.getBudget(budget.getId(), "alice").budget();
         assertEquals(LocalDate.of(2026, 11, 1), result.periodStart());
         assertEquals("America/Los_Angeles", result.timeZone());
@@ -244,6 +248,28 @@ class BudgetServiceTests {
         verify(budgets).findOwnedForUpdate(budget.getId(), user.getId());
         verify(budgets).delete(budget);
         verifyNoInteractions(transactions, accounts);
+    }
+
+    @Test
+    void repeatedReadsHitTheCacheAndWritesBypassIt() {
+        when(budgets.findAllByUserIdOrderByNameAsc(user.getId())).thenReturn(List.of(budget));
+        service.getBudgets("alice");
+        service.getBudgets("alice");
+        verify(budgets, times(1)).findAllByUserIdOrderByNameAsc(user.getId());
+
+        service.deleteBudget(budget.getId(), "alice"); // no transaction in a unit test, so eviction is immediate
+        service.getBudgets("alice");
+        verify(budgets, times(2)).findAllByUserIdOrderByNameAsc(user.getId());
+        verify(budgets).findOwnedForUpdate(budget.getId(), user.getId()); // writes read the DB, never the cache
+    }
+
+    @Test
+    void aSyncChangesTheDataVersionAndSoSkipsStaleCache() {
+        when(budgets.findAllByUserIdOrderByNameAsc(user.getId())).thenReturn(List.of(budget));
+        service.getBudgets("alice");
+        connection.setCursor("after-sync");
+        service.getBudgets("alice");
+        verify(budgets, times(2)).findAllByUserIdOrderByNameAsc(user.getId());
     }
 
     @Test

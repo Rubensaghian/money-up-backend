@@ -26,34 +26,41 @@ public class BudgetService {
     private final PlaidConnectionRepository connections;
     private final TransactionRepository transactions;
     private final Clock clock;
+    private final DataCache cache;
 
     public BudgetService(BudgetRepository budgets, UserRepository users, AccountsRepository accounts,
-                         PlaidConnectionRepository connections, TransactionRepository transactions, Clock clock) {
+                         PlaidConnectionRepository connections, TransactionRepository transactions, Clock clock, DataCache cache) {
         this.budgets = budgets;
         this.users = users;
         this.accounts = accounts;
         this.connections = connections;
         this.transactions = transactions;
         this.clock = clock;
+        this.cache = cache;
     }
 
     @Transactional(readOnly = true)
     public List<BudgetResponse> getBudgets(String username) {
-        User user = currentUser(username);
-        Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
-        return budgets.findAllByUserIdOrderByNameAsc(user.getId()).stream()
-                .map(budget -> detail(budget, ownedConnections).budget()).toList();
+        return cache.get(username, "budgets|" + LocalDate.now(clock), () -> {
+            User user = currentUser(username);
+            Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
+            return budgets.findAllByUserIdOrderByNameAsc(user.getId()).stream()
+                    .map(budget -> detail(budget, ownedConnections).budget()).toList();
+        });
     }
 
     @Transactional(readOnly = true)
     public BudgetDetailResponse getBudget(UUID id, String username) {
-        User user = currentUser(username);
-        Budget budget = budgets.findByIdAndUserId(id, user.getId()).orElseThrow(this::notFound);
-        return detail(budget, ownedConnections(user));
+        return cache.get(username, "budget|" + id + "|" + LocalDate.now(clock), () -> {
+            User user = currentUser(username);
+            Budget budget = budgets.findByIdAndUserId(id, user.getId()).orElseThrow(this::notFound);
+            return detail(budget, ownedConnections(user));
+        });
     }
 
     @Transactional
     public BudgetResponse createBudget(BudgetRequest request, String username) {
+        cache.evict(username);
         User user = currentUser(username);
         Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
         Budget budget = new Budget();
@@ -65,6 +72,7 @@ public class BudgetService {
 
     @Transactional
     public BudgetResponse updateBudget(UUID id, BudgetRequest request, String username) {
+        cache.evict(username);
         User user = currentUser(username);
         Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
         Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
@@ -75,6 +83,7 @@ public class BudgetService {
 
     @Transactional
     public void deleteBudget(UUID id, String username) {
+        cache.evict(username);
         User user = currentUser(username);
         Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
         budgets.delete(budget);
@@ -97,6 +106,7 @@ public class BudgetService {
 
     @Transactional
     public BudgetDetailResponse setExcluded(UUID budgetId, UUID transactionId, boolean excluded, String username) {
+        cache.evict(username);
         User user = currentUser(username);
         // Serialize edits so concurrent hide/restore requests preserve each other's changes.
         Budget budget = budgets.findOwnedForUpdate(budgetId, user.getId()).orElseThrow(this::notFound);

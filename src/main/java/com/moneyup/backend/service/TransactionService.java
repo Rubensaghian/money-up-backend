@@ -27,15 +27,18 @@ public class TransactionService {
     private final UserRepository userRepository;
     private final AccountsRepository accountsRepository;
     private final PlaidConnectionRepository plaidConnectionRepository;
+    private final DataCache cache;
 
     public TransactionService(TransactionRepository transactionRepository,
                               UserRepository userRepository,
                               AccountsRepository accountsRepository,
-                              PlaidConnectionRepository plaidConnectionRepository) {
+                              PlaidConnectionRepository plaidConnectionRepository,
+                              DataCache cache) {
         this.transactionRepository = transactionRepository;
         this.userRepository = userRepository;
         this.accountsRepository = accountsRepository;
         this.plaidConnectionRepository = plaidConnectionRepository;
+        this.cache = cache;
     }
 
     private User getUser(String username) {
@@ -45,6 +48,10 @@ public class TransactionService {
 
     @Transactional(readOnly = true)
     public List<AllTransactionResponse> getTransactions(String username) {
+        return cache.get(username, "transactions", () -> loadTransactions(username));
+    }
+
+    private List<AllTransactionResponse> loadTransactions(String username) {
         User user = getUser(username);
 
         List<PlaidConnection> connections = plaidConnectionRepository.findAllByUserId(user.getId());

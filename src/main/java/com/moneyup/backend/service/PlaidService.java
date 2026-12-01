@@ -37,6 +37,7 @@ public class PlaidService {
     private final AccountsRepository accountsRepository;
     private final AccountSnapshotService accountSnapshotService;
     private final TransactionSyncService transactionSyncService;
+    private final DataCache cache;
     private final String webhookUrl;
 
     public PlaidService(
@@ -47,6 +48,7 @@ public class PlaidService {
             AccountsRepository accountsRepository,
             AccountSnapshotService accountSnapshotService,
             TransactionSyncService transactionSyncService,
+            DataCache cache,
             @Value("${plaid.webhook}") String webhookUrl) {
         this.plaidClient = plaidClient;
         this.userRepository = userRepository;
@@ -55,6 +57,7 @@ public class PlaidService {
         this.accountsRepository = accountsRepository;
         this.accountSnapshotService = accountSnapshotService;
         this.transactionSyncService = transactionSyncService;
+        this.cache = cache;
         this.webhookUrl = webhookUrl;
     }
 
@@ -133,6 +136,10 @@ public class PlaidService {
 
     @Transactional(readOnly = true)
     public List<PlaidConnectionResponse> getAccounts(String username) {
+        return cache.get(username, "accounts", () -> loadAccounts(username));
+    }
+
+    private List<PlaidConnectionResponse> loadAccounts(String username) {
         User user = getUser(username);
         List<PlaidConnection> connections = plaidConnectionRepository.findAllByUserId(user.getId());
         if (connections.isEmpty()) return List.of();
@@ -204,11 +211,7 @@ public class PlaidService {
     /** Opaque token that changes when this user's synced data changes; the browser polls it instead of Plaid. */
     @Transactional(readOnly = true)
     public String getDataVersion(String username) {
-        List<String> parts = plaidConnectionRepository.findAllByUserId(getUser(username).getId()).stream()
-                .sorted(Comparator.comparing(connection -> connection.getId().toString()))
-                .map(connection -> connection.getId() + "|" + connection.getCursor() + "|" + connection.getAccountsLastFetchedAt())
-                .toList();
-        return Integer.toHexString(parts.hashCode()); // shortcut: 32-bit hash, a collision only delays one refresh prompt
+        return cache.version(username);
     }
 
     /** Keeps balances fresh after a webhook sync. Never throws: a failure here must not fail the sync. */
