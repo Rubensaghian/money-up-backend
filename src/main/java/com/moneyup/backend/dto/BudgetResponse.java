@@ -11,5 +11,5 @@ public record BudgetResponse(
         UUID id, String name, BudgetInterval interval, BigDecimal amount, String currencyCode,
         LocalDate periodStart, LocalDate periodEnd, String timeZone,
         BigDecimal spent, BigDecimal remaining, int excludedTransactionCount,
-        List<BudgetAccountResponse> accounts
+        List<BudgetAccountResponse> accounts, boolean isDefault
 ) {}

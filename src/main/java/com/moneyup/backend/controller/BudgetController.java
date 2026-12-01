@@ -39,6 +39,11 @@ public class BudgetController {
         return budgets.updateBudget(id, request, authentication.getName());
     }
 
+    @PutMapping("/{id}/default")
+    public BudgetResponse setDefault(@PathVariable UUID id, Authentication authentication) {
+        return budgets.setDefault(id, authentication.getName());
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteBudget(@PathVariable UUID id, Authentication authentication) {
         budgets.deleteBudget(id, authentication.getName());

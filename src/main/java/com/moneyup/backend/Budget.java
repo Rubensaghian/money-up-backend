@@ -46,6 +46,9 @@ public class Budget {
     @Column(name = "last_over_alert_at")
     private Instant lastOverAlertAt;
 
+    @Column(name = "is_default", nullable = false)
+    private boolean defaultBudget;
+
     @ElementCollection
     @CollectionTable(name = "budget_accounts", joinColumns = @JoinColumn(name = "budget_id"))
     @Column(name = "account_id", nullable = false)

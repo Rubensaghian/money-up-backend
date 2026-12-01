@@ -89,6 +89,7 @@ class BudgetControllerTests {
         mvc.perform(get("/api/budgets").session(session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("Monthly"))
                 .andExpect(jsonPath("$[0].spent").value(25)).andExpect(jsonPath("$[0].remaining").value(975))
+                .andExpect(jsonPath("$[0].isDefault").value(true))
                 .andExpect(jsonPath("$[0].userId").doesNotExist());
         verify(budgets).getBudgets("alice");
     }
@@ -191,7 +192,7 @@ class BudgetControllerTests {
     private BudgetResponse summary() {
         return new BudgetResponse(budgetId, "Monthly", BudgetInterval.MONTHLY, new BigDecimal("1000"), "USD",
                 LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), "UTC", new BigDecimal("25"),
-                new BigDecimal("975"), 0, List.of());
+                new BigDecimal("975"), 0, List.of(), true);
     }
 
     @Configuration

@@ -247,6 +247,38 @@ class BudgetServiceTests {
     }
 
     @Test
+    void firstBudgetBecomesDefaultButLaterOnesDoNot() {
+        when(budgets.existsByUserId(user.getId())).thenReturn(false, true);
+        var first = service.createBudget(request(), "alice");
+        var second = service.createBudget(request(), "alice");
+        assertTrue(first.isDefault());
+        assertFalse(second.isDefault());
+    }
+
+    @Test
+    void settingDefaultSwapsInOneStatement() {
+        var result = service.setDefault(budget.getId(), "alice");
+        verify(budgets).setOnlyDefault(user.getId(), budget.getId());
+        assertTrue(result.isDefault());
+    }
+
+    @Test
+    void deletingTheDefaultPromotesAnotherBudget() {
+        budget.setDefaultBudget(true);
+        Budget other = new Budget();
+        other.setId(UUID.randomUUID());
+        when(budgets.findAllByUserIdOrderByNameAsc(user.getId())).thenReturn(List.of(other));
+        service.deleteBudget(budget.getId(), "alice");
+        verify(budgets).setOnlyDefault(user.getId(), other.getId());
+    }
+
+    @Test
+    void deletingANonDefaultBudgetLeavesTheDefaultAlone() {
+        service.deleteBudget(budget.getId(), "alice");
+        verify(budgets, never()).setOnlyDefault(any(), any());
+    }
+
+    @Test
     void listAndUnknownUserLookupsAreScopedToTheSession() {
         when(budgets.findAllByUserIdOrderByNameAsc(user.getId())).thenReturn(List.of(budget));
         assertEquals(1, service.getBudgets("alice").size());
