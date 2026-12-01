@@ -58,6 +58,7 @@ public class BudgetService {
         Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
         Budget budget = new Budget();
         budget.setUserId(user.getId());
+        budget.setDefaultBudget(!budgets.existsByUserId(user.getId()));
         applyRequest(budget, request, ownedConnections);
         return detail(budgets.save(budget), ownedConnections).budget();
     }
@@ -77,6 +78,21 @@ public class BudgetService {
         User user = currentUser(username);
         Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
         budgets.delete(budget);
+        if (budget.isDefaultBudget()) {
+            budgets.flush(); // free the unique default slot before promoting another budget
+            // shortcut: no created_at on budget, so "first" is alphabetical; add the column to promote the oldest.
+            budgets.findAllByUserIdOrderByNameAsc(user.getId()).stream().findFirst()
+                    .ifPresent(next -> budgets.setOnlyDefault(user.getId(), next.getId()));
+        }
+    }
+
+    @Transactional
+    public BudgetResponse setDefault(UUID id, String username) {
+        User user = currentUser(username);
+        Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
+        budgets.setOnlyDefault(user.getId(), id);
+        budget.setDefaultBudget(true);
+        return detail(budget, ownedConnections(user)).budget();
     }
 
     @Transactional
@@ -171,7 +187,8 @@ public class BudgetService {
                         account.getMask(), currency(account), account.isActive())).toList();
         BudgetResponse summary = new BudgetResponse(budget.getId(), budget.getName(), budget.getInterval(),
                 budget.getAmount(), budget.getCurrencyCode(), period.start(), period.endExclusive().minusDays(1),
-                clock.getZone().getId(), spent, budget.getAmount().subtract(spent), hidden, accountResponses);
+                clock.getZone().getId(), spent, budget.getAmount().subtract(spent), hidden, accountResponses,
+                budget.isDefaultBudget());
         return new BudgetDetailResponse(summary, rows);
     }
 

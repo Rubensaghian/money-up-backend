@@ -4,6 +4,7 @@ import com.moneyup.backend.Budget;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
@@ -16,6 +17,13 @@ public interface BudgetRepository extends JpaRepository<Budget, UUID> {
 
     @Query("select distinct b from Budget b join b.accountIds a where a in :accountIds")
     List<Budget> findAllByAccountIds(Collection<UUID> accountIds);
+
+    boolean existsByUserId(UUID userId);
+
+    /** Makes {@code id} the user's only default in one statement (the unique index forbids two at once). */
+    @Modifying
+    @Query("update Budget b set b.defaultBudget = case when b.id = :id then true else false end where b.userId = :userId")
+    void setOnlyDefault(UUID userId, UUID id);
 
     Optional<Budget> findByIdAndUserId(UUID id, UUID userId);
 
