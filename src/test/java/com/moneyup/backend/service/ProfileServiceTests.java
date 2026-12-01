@@ -24,6 +24,7 @@ class ProfileServiceTests {
     private PasswordEncoder encoder;
     private ProfilePictureRepository pictures;
     private FindByIndexNameSessionRepository<Session> sessions;
+    private DataCache cache;
     private ProfileService service;
     private User user;
 
@@ -34,7 +35,8 @@ class ProfileServiceTests {
         encoder = mock(PasswordEncoder.class);
         pictures = mock(ProfilePictureRepository.class);
         sessions = mock(FindByIndexNameSessionRepository.class);
-        service = new ProfileService(users, encoder, pictures, sessions);
+        cache = mock(DataCache.class);
+        service = new ProfileService(users, encoder, pictures, sessions, cache);
         user = new User();
         user.setId(UUID.randomUUID());
         user.setUsername("alice");
@@ -53,6 +55,7 @@ class ProfileServiceTests {
         assertEquals(HttpStatus.CONFLICT, status(() -> service.update("alice", "bob", "a@example.com")));
         assertEquals(HttpStatus.CONFLICT, status(() -> service.update("alice", "alice", "b@example.com")));
         assertEquals("alice", service.update("alice", "alice", "a@example.com").username());
+        verify(cache, atLeastOnce()).evict("alice");
     }
 
     @Test
@@ -84,6 +87,7 @@ class ProfileServiceTests {
 
         service.deleteAccount("alice", "right");
         verify(users).delete(user); // the database cascades the rest
+        verify(cache).evict("alice");
         verify(sessions).deleteById("current");
         verify(sessions).deleteById("other");
     }

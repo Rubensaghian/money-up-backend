@@ -134,5 +134,6 @@ class ProfileControllerTests {
     static class Config {
         @Bean UserRepository repository() { return mock(UserRepository.class); }
         @Bean ProfileService profile() { return mock(ProfileService.class); }
+        @Bean com.moneyup.backend.service.PasswordResetService passwordResetService() { return mock(com.moneyup.backend.service.PasswordResetService.class); }
     }
 }

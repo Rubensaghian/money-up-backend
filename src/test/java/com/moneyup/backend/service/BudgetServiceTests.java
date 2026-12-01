@@ -284,7 +284,10 @@ class BudgetServiceTests {
     @Test
     void settingDefaultSwapsInOneStatement() {
         var result = service.setDefault(budget.getId(), "alice");
-        verify(budgets).setOnlyDefault(user.getId(), budget.getId());
+        // The old default must be cleared before the new one is set, or the unique index rejects it.
+        var order = inOrder(budgets);
+        order.verify(budgets).clearDefault(user.getId());
+        order.verify(budgets).markDefault(budget.getId());
         assertTrue(result.isDefault());
     }
 
@@ -295,13 +298,15 @@ class BudgetServiceTests {
         other.setId(UUID.randomUUID());
         when(budgets.findAllByUserIdOrderByNameAsc(user.getId())).thenReturn(List.of(other));
         service.deleteBudget(budget.getId(), "alice");
-        verify(budgets).setOnlyDefault(user.getId(), other.getId());
+        var order = inOrder(budgets);
+        order.verify(budgets).clearDefault(user.getId());
+        order.verify(budgets).markDefault(other.getId());
     }
 
     @Test
     void deletingANonDefaultBudgetLeavesTheDefaultAlone() {
         service.deleteBudget(budget.getId(), "alice");
-        verify(budgets, never()).setOnlyDefault(any(), any());
+        verify(budgets, never()).markDefault(any());
     }
 
     @Test

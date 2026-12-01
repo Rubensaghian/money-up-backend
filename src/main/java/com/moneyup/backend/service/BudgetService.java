@@ -91,7 +91,7 @@ public class BudgetService {
             budgets.flush(); // free the unique default slot before promoting another budget
             // shortcut: no created_at on budget, so "first" is alphabetical; add the column to promote the oldest.
             budgets.findAllByUserIdOrderByNameAsc(user.getId()).stream().findFirst()
-                    .ifPresent(next -> budgets.setOnlyDefault(user.getId(), next.getId()));
+                    .ifPresent(next -> makeOnlyDefault(user.getId(), next.getId()));
         }
     }
 
@@ -99,7 +99,7 @@ public class BudgetService {
     public BudgetResponse setDefault(UUID id, String username) {
         User user = currentUser(username);
         Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
-        budgets.setOnlyDefault(user.getId(), id);
+        makeOnlyDefault(user.getId(), id);
         budget.setDefaultBudget(true);
         return detail(budget, ownedConnections(user)).budget();
     }
@@ -122,6 +122,11 @@ public class BudgetService {
             budget.getExcludedTransactionIds().remove(transactionId);
         }
         return detail(budget, ownedConnections);
+    }
+
+    private void makeOnlyDefault(UUID userId, UUID id) {
+        budgets.clearDefault(userId);
+        budgets.markDefault(id);
     }
 
     private void applyRequest(Budget budget, BudgetRequest request, Map<UUID, PlaidConnection> ownedConnections) {

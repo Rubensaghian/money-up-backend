@@ -20,10 +20,15 @@ public interface BudgetRepository extends JpaRepository<Budget, UUID> {
 
     boolean existsByUserId(UUID userId);
 
-    /** Makes {@code id} the user's only default in one statement (the unique index forbids two at once). */
+    // Two statements, in this order: Postgres checks the one-default-per-user unique index row by row,
+    // so a single UPDATE that sets the new default before clearing the old one fails.
     @Modifying
-    @Query("update Budget b set b.defaultBudget = case when b.id = :id then true else false end where b.userId = :userId")
-    void setOnlyDefault(UUID userId, UUID id);
+    @Query("update Budget b set b.defaultBudget = false where b.userId = :userId and b.defaultBudget = true")
+    void clearDefault(UUID userId);
+
+    @Modifying
+    @Query("update Budget b set b.defaultBudget = true where b.id = :id")
+    void markDefault(UUID id);
 
     Optional<Budget> findByIdAndUserId(UUID id, UUID userId);
 

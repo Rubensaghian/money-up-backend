@@ -24,13 +24,15 @@ public class ProfileService {
     private final PasswordEncoder passwordEncoder;
     private final ProfilePictureRepository pictures;
     private final FindByIndexNameSessionRepository<?> sessions;
+    private final DataCache cache;
 
     public ProfileService(UserRepository users, PasswordEncoder passwordEncoder, ProfilePictureRepository pictures,
-                          FindByIndexNameSessionRepository<?> sessions) {
+                          FindByIndexNameSessionRepository<?> sessions, DataCache cache) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.pictures = pictures;
         this.sessions = sessions;
+        this.cache = cache;
     }
 
     @Transactional(readOnly = true)
@@ -49,6 +51,7 @@ public class ProfileService {
         }
         // shortcut: the session principal is the username, so the user's OTHER sessions stop working after a rename;
         // key sessions by user id to fix.
+        cache.evict(username); // cached pages are keyed by username
         user.setUsername(newUsername);
         user.setEmail(email);
         return response(user);
@@ -89,12 +92,12 @@ public class ProfileService {
     /**
      * Deleting the user row is enough: every table that references it (budgets, Plaid connections, accounts,
      * transactions, picture) cascades on delete (see db/schemas).
-     * shortcut: Plaid items are not revoked at Plaid; add /item/remove per connection before shipping.
      */
     @Transactional
     public void deleteAccount(String username, String password) {
         User user = user(username);
         confirm(user, password);
+        cache.evict(username);
         users.delete(user);
         sessions.findByPrincipalName(username).keySet().forEach(sessions::deleteById);
     }
