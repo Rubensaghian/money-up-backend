@@ -202,6 +202,7 @@ class BudgetControllerTests {
     static class Config {
         @Bean BudgetService budgets() { return mock(BudgetService.class); }
         @Bean UserService users() { return mock(UserService.class); }
+        @Bean com.moneyup.backend.service.PasswordResetService passwordResetService() { return mock(com.moneyup.backend.service.PasswordResetService.class); }
         @Bean MoneyUpUserDetailsService userDetailsService() { return mock(MoneyUpUserDetailsService.class); }
     }
 }

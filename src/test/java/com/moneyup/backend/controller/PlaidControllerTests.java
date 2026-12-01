@@ -193,6 +193,7 @@ class PlaidControllerTests {
     static class Config {
         @Bean PlaidService plaidService() { return mock(PlaidService.class); }
         @Bean UserService userService() { return mock(UserService.class); }
+        @Bean com.moneyup.backend.service.PasswordResetService passwordResetService() { return mock(com.moneyup.backend.service.PasswordResetService.class); }
         @Bean MoneyUpUserDetailsService userDetailsService() { return mock(MoneyUpUserDetailsService.class); }
     }
 }

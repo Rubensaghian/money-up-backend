@@ -85,7 +85,8 @@ public class SecurityConfig {
                 .cors(cors -> {})
                 .authorizeHttpRequests(
                         auth
-                                -> auth.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup")
+                                -> auth.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup",
+                                        "/api/auth/forgot-password", "/api/auth/reset-password")
                                 .permitAll()
                                 .requestMatchers(HttpMethod.GET, "/api/auth/csrf")
                                 .permitAll()
