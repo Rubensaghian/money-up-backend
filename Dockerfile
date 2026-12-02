@@ -4,6 +4,8 @@ FROM node:24-alpine AS frontend
 RUN apk add --no-cache git
 ARG FRONTEND_REPO=https://github.com/Rubensaghian/MoneyUp.git
 ARG FRONTEND_REF=main
+# Changes whenever frontend main moves, so Docker never reuses a stale clone layer.
+ADD https://api.github.com/repos/Rubensaghian/MoneyUp/git/refs/heads/main /tmp/frontend-ref
 RUN git clone --depth 1 --branch "$FRONTEND_REF" "$FRONTEND_REPO" /app
 WORKDIR /app
 RUN npm ci && npm run build
