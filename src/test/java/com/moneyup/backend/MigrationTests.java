@@ -41,6 +41,7 @@ class MigrationTests {
 		reset(new JdbcTemplate(new DriverManagerDataSource(url)));
 		// These outrank any local .env, so no real service is configured.
 		registry.add("spring.datasource.url", () -> url);
+		registry.add("spring.flyway.enabled", () -> "true");
 		registry.add("plaid.client-id", () -> "test");
 		registry.add("plaid.secret", () -> "test");
 		registry.add("plaid.environment", () -> "SANDBOX");

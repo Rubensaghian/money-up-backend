@@ -2,7 +2,8 @@
 
 ## 1. Database migrations (Flyway)
 
-The app runs `src/main/resources/db/migration` at startup, before Hibernate validates the schema.
+With the `prod` profile, the app runs `src/main/resources/db/migration` at startup, before Hibernate
+validates the schema.
 Applied versions are recorded in `app.flyway_schema_history`. Nothing is run by hand any more.
 
 | Database | What happens on startup |
@@ -11,7 +12,10 @@ Applied versions are recorded in `app.flyway_schema_history`. Nothing is run by 
 | Set up by hand, no history table | baselined at 0 (`V0` skipped), then `V1` onward all run. They are safe over already-applied changes, so it does not matter which old scripts were run |
 | Already managed by Flyway | only new versions run |
 
-**Starting the app migrates whatever `SUPABASE_URL` points to**, including a local run with `.env`.
+**Flyway is off unless `SPRING_PROFILES_ACTIVE=prod`** (`render.yaml` sets it), so a local run with
+`.env` does not migrate that database; if its schema is behind, startup fails validation instead.
+With `prod`, starting the app migrates whatever `SUPABASE_URL` points to. A misnamed migration file
+fails startup.
 
 ### First production rollout (once)
 
@@ -20,7 +24,7 @@ Applied versions are recorded in `app.flyway_schema_history`. Nothing is run by 
    (every row below should show that user), or the migrations fail:
    `select tablename, tableowner, current_user from pg_tables where schemaname = 'app';`
 3. Use a direct or session-mode connection (port 5432), not the transaction pooler (6543).
-4. Deploy. The log should show a baseline at version 0 and then versions 1 to 6.
+4. Check that the service has `SPRING_PROFILES_ACTIVE=prod`, then deploy. The log should show a baseline at version 0 and then versions 1 to 6.
 5. Confirm: `select version, success from app.flyway_schema_history order by installed_rank;`
 
 `V3` gives a default budget only to users who do not have one.
