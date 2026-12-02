@@ -62,15 +62,16 @@ class AuthRateLimitFilterTests {
             request.setSession(session);
             request.setRemoteAddr("5.5.5.5");
             var response = new MockHttpServletResponse();
-            filter.doFilter(request, response, new MockFilterChain());
+            // a wrong code: only failures stay counted
+            filter.doFilter(request, response, (req, res) -> ((MockHttpServletResponse) res).setStatus(400));
             return response.getStatus();
         };
-        for (int i = 0; i < AuthRateLimitFilter.CODE_LIMIT; i++) assertEquals(200, attempt.call());
+        for (int i = 0; i < AuthRateLimitFilter.CODE_LIMIT; i++) assertEquals(400, attempt.call());
         now.addAndGet(61_000);
         for (int i = 0; i <= 10_001; i++) post("/api/auth/login", "ip" + i, "user" + i); // triggers the sweep
         assertEquals(429, attempt.call());
         now.addAndGet(15 * 60_000);
-        assertEquals(200, attempt.call());
+        assertEquals(400, attempt.call());
     }
 
     @Test

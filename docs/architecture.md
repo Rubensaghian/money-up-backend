@@ -96,7 +96,7 @@ logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `no
 | Measure | Where |
 |---|---|
 | Rate limit, 429: login/signup/password reset at 10/min per IP and per username; `PUT /api/profile/password` and `DELETE /api/profile` (one shared count) at 10/min per IP and per user id | `config/AuthRateLimitFilter` (runs after the security chain; in memory, single instance) |
-| MFA code guesses: 5 per 15 min per user id and 10/min per IP, shared by login, enable, disable and regenerate | `config/AuthRateLimitFilter` |
+| MFA code guesses: 5 failed per 15 min per user id, and 10 attempts/min per IP, shared by login, enable, disable and regenerate | `config/AuthRateLimitFilter` |
 | TOTP secrets encrypted with the token encryptor; recovery codes (80-bit) stored as SHA-256 and deleted on use; a TOTP time step is accepted once | `MfaService`, `db/migration/V6__mfa.sql` |
 | Password 8+ chars and max 72 UTF-8 bytes (BCrypt limit), username 3-20 | `SignupRequest`, `LoginRequest`, frontend `SignUp.tsx` |
 | CORS origin from env, default `http://localhost:5173`; no credentials, so cookie auth is same-origin only | `SecurityConfig`, `CORS_ALLOWED_ORIGIN` |

@@ -30,7 +30,7 @@ import java.util.Deque;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-// shortcut: in-memory fixed limits (10/min per IP, 10/min per username or user; MFA codes 5 per 15 min per user),
+// shortcut: in-memory fixed limits (10/min per IP, 10/min per username or user; MFA codes 5 failures per 15 min per user),
 // single instance and reset by a restart; move to a shared store (Redis) if scaled out.
 @Component
 // Runs just AFTER the Spring Security chain: the password-confirm endpoints need the session's authenticated user.
@@ -83,8 +83,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (CODE.matches(request)) {
-            if (allowCode(request)) chain.doFilter(request, response);
-            else tooManyAttempts(response, CODE_WINDOW_MS);
+            limitCode(request, response, chain);
             return;
         }
         if (PASSWORD_CONFIRM.matches(request)) {
@@ -129,9 +128,26 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         return allow("confirm-user:" + userKey(principal)) & allowed;
     }
 
-    // Keyed by the user id held server side, so restarting the login or using a new session resets nothing.
-    private boolean allowCode(HttpServletRequest request) {
-        if (!allow("mfa-ip:" + request.getRemoteAddr())) return false;
+    // The slot is taken before the code is checked (parallel guesses stay bounded) and given back on success.
+    private void limitCode(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String user = codeUser(request); // read first: a successful login removes the pending state
+        String key = user == null ? null : "mfa-user:" + user; // no user means the request is rejected anyway
+        if (!allow("mfa-ip:" + request.getRemoteAddr()) || (key != null && !allow(key, CODE_LIMIT, CODE_WINDOW_MS))) {
+            tooManyAttempts(response, CODE_WINDOW_MS);
+            return;
+        }
+        chain.doFilter(request, response);
+        if (key != null && response.getStatus() < 400) {
+            Deque<Long> times = hits.get(key);
+            if (times != null) {
+                synchronized (times) { times.pollLast(); }
+            }
+        }
+    }
+
+    // The user id held server side, so restarting the login or using a new session resets nothing.
+    private String codeUser(HttpServletRequest request) {
         String user = null;
         if (LOGIN_CODE.matches(request)) {
             var session = request.getSession(false);
@@ -141,8 +157,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         } else if (request.getUserPrincipal() != null) {
             user = userKey(request.getUserPrincipal());
         }
-        // no user means the request is rejected anyway
-        return user == null || allow("mfa-user:" + user, CODE_LIMIT, CODE_WINDOW_MS);
+        return user;
     }
 
     // Keyed by id, not name: renaming needs no password and must not reset the count.

@@ -191,10 +191,10 @@ class MfaControllerTests {
 
     @Test
     void codeAttemptsAreLimitedPerUserAcrossRestartedLoginsAndIps() throws Exception {
-        enroll(); // enabling counted once against alice
+        enroll();
         MockHttpSession first = session();
         passwordLogin(first, "alice");
-        for (int i = 0; i < 4; i++) assertEquals(400, status(submitCode(first, wrongCode(), "1.1.1." + i)));
+        for (int i = 0; i < 5; i++) assertEquals(400, status(submitCode(first, wrongCode(), "1.1.1." + i)));
 
         MockHttpSession second = session();
         passwordLogin(second, "alice");
@@ -203,6 +203,12 @@ class MfaControllerTests {
         assertEquals(429, status(limited));
         assertEquals("900", limited.getResponse().getHeader("Retry-After"));
         assertClosed(second);
+    }
+
+    @Test
+    void successfulCodesDoNotUseUpTheLimit() throws Exception {
+        enroll();
+        for (int i = 0; i < 7; i++, NOW.addAndGet(30_000)) assertEquals(200, status(login(code())));
     }
 
     @Test
@@ -348,7 +354,7 @@ class MfaControllerTests {
                 .when(recovery).deleteAllByUserId(any());
     }
 
-    /** Turns MFA on for alice (one counted code attempt, from a throwaway IP) and moves to the next time step. */
+    /** Turns MFA on for alice (from a throwaway IP) and moves to the next time step. */
     private MockHttpSession enrolledSession() throws Exception {
         MockHttpSession session = session();
         assertEquals(200, status(passwordLogin(session, "alice")));
