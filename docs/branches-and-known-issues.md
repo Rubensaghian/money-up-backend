@@ -26,8 +26,8 @@ Stacked in that order.
 
 ## Known gaps and unverified
 
-- Row lock and after-commit sending are covered only by mocked unit tests. No test runs overlapping syncs or a real transaction.
-- Nothing has been run against a real database, SMTP server, Plaid webhook or proxy.
+- Row lock and budget-alert after-commit sending are covered only by mocked unit tests. No test runs overlapping syncs.
+- Database tests use a throwaway Postgres only. Nothing has been run against the real database, SMTP server, Plaid webhook or proxy.
 - Gmail: the ~500/day limit was not verified, and mail from a personal Gmail may land in spam once there are many users. Switching to Brevo or similar is an SMTP property change.
 - Rate limiter and the webhook key cache are in memory, per instance. More than one instance means separate counters.
 - Alerts are not retried if the email fails (logged only), and alert state is saved before sending.

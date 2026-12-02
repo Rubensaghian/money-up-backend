@@ -1,13 +1,14 @@
 # Render Blueprint: one Docker web service (Spring Boot serves the built React app).
 # Needs a PAID instance (starter or above): the free tier sleeps, so Plaid webhooks are missed.
 # Secrets are sync:false: Render asks for the values in the dashboard. No values live in this file.
-# No healthCheckPath: the app has no public health endpoint (/api/me needs login).
 services:
   - type: web
     name: moneyup
     runtime: docker
     plan: starter
     dockerfilePath: ./Dockerfile
+    autoDeployTrigger: checksPass # deploy main only after CI is green
+    healthCheckPath: /actuator/health # public, checks the database
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: prod
@@ -32,4 +33,6 @@ services:
       - key: NOTIFICATION_PASS
         sync: false
       - key: FRONTEND_URL
+        sync: false
+      - key: SENTRY_DSN
         sync: false

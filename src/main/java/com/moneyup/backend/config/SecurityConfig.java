@@ -85,12 +85,14 @@ public class SecurityConfig {
                 .cors(cors -> {})
                 .authorizeHttpRequests(
                         auth
-                                -> auth.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/signup",
+                                -> auth.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/login/mfa", "/api/auth/signup",
                                         "/api/auth/forgot-password", "/api/auth/reset-password")
                                 .permitAll()
                                 .requestMatchers(HttpMethod.GET, "/api/auth/csrf")
                                 .permitAll()
                                 .requestMatchers(HttpMethod.POST, "/api/plaid/webhook")
+                                .permitAll()
+                                .requestMatchers(HttpMethod.GET, "/actuator/health")
                                 .permitAll()
                                 .requestMatchers(HttpMethod.GET, SpaRoutes.PATHS)
                                 .permitAll()

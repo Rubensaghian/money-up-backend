@@ -60,13 +60,13 @@ public class SyncAllRunner implements ApplicationRunner {
             try {
                 updateWebhook(connection);
             } catch (IOException | RuntimeException e) {
-                log.warn("Webhook update failed for connection {}: {}", connection.getId(), e.getMessage());
+                log.error("Webhook update failed for connection {}: {}", connection.getId(), e.getMessage(), e);
                 ok = false; // still try the sync
             }
             try {
                 syncService.syncTransactions(connection);
             } catch (IOException | RuntimeException e) {
-                log.warn("Sync failed for connection {}: {}", connection.getId(), e.getMessage());
+                log.error("Sync failed for connection {}: {}", connection.getId(), e.getMessage(), e);
                 ok = false;
             }
             if (!ok) failed++;
