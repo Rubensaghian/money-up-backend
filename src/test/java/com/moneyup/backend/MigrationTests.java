@@ -2,6 +2,7 @@ package com.moneyup.backend;
 
 import com.moneyup.backend.dto.SignupRequest;
 import com.moneyup.backend.service.MfaService;
+import com.moneyup.backend.service.ProfileService;
 import com.moneyup.backend.service.Totp;
 import com.moneyup.backend.service.UserService;
 import org.flywaydb.core.Flyway;
@@ -59,6 +60,7 @@ class MigrationTests {
 	@Autowired JdbcTemplate jdbc;
 	@Autowired MfaService mfa;
 	@Autowired UserService users;
+	@Autowired ProfileService profile;
 	@Autowired TextEncryptor encryptor;
 
 	@Test
@@ -119,9 +121,11 @@ class MigrationTests {
 		assertEquals(1, successes(pending, codes.getFirst()));
 		assertEquals(9, mfa.status("carol").recoveryCodesRemaining());
 
-		jdbc.update("delete from app.\"user\"");
-		assertEquals(0, jdbc.queryForObject(
-				"select (select count(*) from app.user_mfa) + (select count(*) from app.mfa_recovery_code)", Integer.class));
+		String rows = "select (select count(*) from app.user_mfa) + (select count(*) from app.mfa_recovery_code)";
+		assertEquals(10, jdbc.queryForObject(rows, Integer.class)); // 1 secret + 9 unused codes
+		profile.deleteAccount("carol", "test-password");
+		assertEquals(0, jdbc.queryForObject("select count(*) from app.\"user\"", Integer.class));
+		assertEquals(0, jdbc.queryForObject(rows, Integer.class));
 	}
 
 	private int successes(MfaService.PendingLogin pending, String code) throws Exception {
