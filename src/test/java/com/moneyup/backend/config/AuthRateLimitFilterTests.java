@@ -1,5 +1,6 @@
 package com.moneyup.backend.config;
 
+import com.moneyup.backend.Repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -11,10 +12,11 @@ import java.time.ZoneOffset;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
 
 class AuthRateLimitFilterTests {
     private final AtomicLong now = new AtomicLong(1_000_000);
-    private final AuthRateLimitFilter filter = new AuthRateLimitFilter(new Clock() {
+    private final AuthRateLimitFilter filter = new AuthRateLimitFilter(mock(UserRepository.class), new Clock() {
         public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
         public Clock withZone(java.time.ZoneId zone) { return this; }
         public Instant instant() { return Instant.ofEpochMilli(now.get()); }
@@ -42,6 +44,12 @@ class AuthRateLimitFilterTests {
     void throttlesPerUsernameAcrossIps() throws Exception {
         for (int i = 0; i < AuthRateLimitFilter.LIMIT; i++) assertEquals(200, post("/api/auth/signup", "9.9.9." + i, "Alice"));
         assertEquals(429, post("/api/auth/signup", "8.8.8.8", "alice"));
+    }
+
+    @Test
+    void encodedPathsAreStillLimited() throws Exception {
+        for (int i = 0; i < AuthRateLimitFilter.LIMIT; i++) assertEquals(200, post("/api/auth/%6Cogin", "1.1.1.1", "u" + i));
+        assertEquals(429, post("/api/auth/login", "1.1.1.1", "fresh"));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.moneyup.backend.config;
 
+import com.moneyup.backend.Repository.UserRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
@@ -9,50 +10,72 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.core.Ordered;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.security.Principal;
 import java.time.Clock;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-// shortcut: in-memory fixed limits (10/min per IP, 10/min per username), single instance only; move to a shared store (Redis) if scaled out.
+// shortcut: in-memory fixed limits (10/min per IP, 10/min per username or user), single instance only; move to a shared store (Redis) if scaled out.
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 10)
+// Runs just AFTER the Spring Security chain: the password-confirm endpoints need the session's authenticated user.
+@Order(SecurityFilterProperties.DEFAULT_FILTER_ORDER + 1)
 public class AuthRateLimitFilter extends OncePerRequestFilter {
     static final int LIMIT = 10;
     private static final long WINDOW_MS = 60_000;
     private static final int MAX_BODY = 4096;
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    // Matched like MVC matches (decoded path), so e.g. /api/auth/%6Cogin can't slip past.
+    private static final RequestMatcher PUBLIC_AUTH = new OrRequestMatcher(
+            matcher(HttpMethod.POST, "/api/auth/login"), matcher(HttpMethod.POST, "/api/auth/signup"),
+            matcher(HttpMethod.POST, "/api/auth/forgot-password"), matcher(HttpMethod.POST, "/api/auth/reset-password"));
+    private static final RequestMatcher PASSWORD_CONFIRM = new OrRequestMatcher(
+            matcher(HttpMethod.PUT, "/api/profile/password"), matcher(HttpMethod.DELETE, "/api/profile"));
 
     private final Map<String, Deque<Long>> hits = new ConcurrentHashMap<>();
+    private final UserRepository users;
     private final Clock clock;
 
-    public AuthRateLimitFilter() {
-        this(Clock.systemUTC());
+    @Autowired
+    public AuthRateLimitFilter(UserRepository users) {
+        this(users, Clock.systemUTC());
     }
 
-    AuthRateLimitFilter(Clock clock) {
+    AuthRateLimitFilter(UserRepository users, Clock clock) {
+        this.users = users;
         this.clock = clock;
+    }
+
+    private static RequestMatcher matcher(HttpMethod method, String path) {
+        return PathPatternRequestMatcher.withDefaults().matcher(method, path);
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return !"POST".equals(request.getMethod())
-                || !(path.equals("/api/auth/login") || path.equals("/api/auth/signup")
-                || path.equals("/api/auth/forgot-password") || path.equals("/api/auth/reset-password"));
+        return !PUBLIC_AUTH.matches(request) && !PASSWORD_CONFIRM.matches(request);
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (PASSWORD_CONFIRM.matches(request)) {
+            if (allowPasswordConfirm(request)) chain.doFilter(request, response);
+            else tooManyAttempts(response);
+            return;
+        }
         byte[] body = request.getInputStream().readNBytes(MAX_BODY + 1);
         boolean tooBig = body.length > MAX_BODY;
         String username = tooBig ? null : usernameOf(body);
@@ -61,10 +84,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         boolean limited = !allow("ip:" + request.getRemoteAddr())
                 | (username != null && !allow("user:" + username.toLowerCase()));
         if (limited) {
-            response.setStatus(429);
-            response.setHeader("Retry-After", "60");
-            response.setContentType("application/json");
-            response.getWriter().write("{\"message\":\"Too many attempts. Please try again later.\"}");
+            tooManyAttempts(response);
             return;
         }
         if (tooBig) {
@@ -83,6 +103,24 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 };
             }
         }, response);
+    }
+
+    // Own buckets, so anonymous login attempts naming a user can't block that user's password change.
+    private boolean allowPasswordConfirm(HttpServletRequest request) {
+        boolean allowed = allow("confirm-ip:" + request.getRemoteAddr());
+        Principal principal = request.getUserPrincipal();
+        if (principal == null) return allowed;
+        // Keyed by id, not name: renaming needs no password and must not reset the count.
+        String user = users.findByUsername(principal.getName())
+                .map(found -> String.valueOf(found.getId())).orElse(principal.getName());
+        return allow("confirm-user:" + user) & allowed;
+    }
+
+    private static void tooManyAttempts(HttpServletResponse response) throws IOException {
+        response.setStatus(429);
+        response.setHeader("Retry-After", "60");
+        response.setContentType("application/json");
+        response.getWriter().write("{\"message\":\"Too many attempts. Please try again later.\"}");
     }
 
     private static String usernameOf(byte[] body) {
