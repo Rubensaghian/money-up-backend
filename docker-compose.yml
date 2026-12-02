@@ -1,0 +1,17 @@
+# Local dev database only. Flyway creates the schema when the app starts, so nothing is loaded here.
+name: moneyup-dev
+services:
+  db:
+    image: postgres:17 # same as CI
+    environment:
+      POSTGRES_DB: moneyup
+      POSTGRES_USER: moneyup
+      POSTGRES_PASSWORD: moneyup
+    ports: ['127.0.0.1:55433:5432'] # not 5432, which a locally installed Postgres usually holds
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U moneyup -d moneyup
+      interval: 2s
+      retries: 30
+volumes:
+  db-data:
