@@ -1,14 +1,80 @@
 # Deployment
 
-## 1. Database (Supabase SQL editor)
+## 0. Local development (no real credentials)
 
-Run every file in `db/migrations` in numeric order: `001_spring_session.sql`, then
-`002_notifications.sql`. Both use `if not exists`, so re-running is safe. Do this **before** the
-app starts; `ddl-auto=validate` fails startup if columns are missing, and sessions need the
-`app.spring_session*` tables. The Supabase editor runs a script as one transaction, so one failing
-statement rolls back the whole file (run the first statement alone to find it).
+Needs Docker. From the repo root:
 
-`001` ships on branch `feature/durable-sessions`.
+```bash
+docker compose up -d --wait                  # Postgres on localhost:55433
+SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun # Flyway builds the schema, app on :8080
+docker compose down                          # add -v to delete the data
+RUN_DB_TESTS=1 ./gradlew test                # optional smoke test, needs the database up
+```
+
+The `dev` profile:
+
+- **Never reads `.env`.** Set the profile in the shell or IDE run configuration, as above; a line in `.env` does not do it.
+- Refuses to start if an environment variable or argument points it at a non-local database or non-sandbox Plaid.
+- Logs emails (including password-reset links) instead of sending them.
+
+Compose does not load `db/schemas`: those files are reference only and Flyway owns the schema.
+Do not point `migrationTest` at this database, because it drops schema `app`.
+
+**Plaid:** sign-up, log-in, budgets and settings work with no account. Linking a bank and syncing need
+sandbox keys, passed as environment variables:
+
+```bash
+PLAID_CLIENT_ID=<id> PLAID_SECRET=<sandbox secret> SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun
+```
+
+Webhooks also need a public tunnel to `/api/plaid/webhook`, passed as `PLAID_WEBHOOK`.
+
+## 1. Database migrations (Flyway)
+
+With the `prod` or `dev` profile, the app runs `src/main/resources/db/migration` at startup, before Hibernate
+validates the schema.
+Applied versions are recorded in `app.flyway_schema_history`. Nothing is run by hand any more.
+
+| Database | What happens on startup |
+|---|---|
+| Empty | `V0` (base schema) to the latest run |
+| Set up by hand, no history table | baselined at 0 (`V0` skipped), then `V1` onward all run. They are safe over already-applied changes, so it does not matter which old scripts were run |
+| Already managed by Flyway | only new versions run |
+
+**Flyway is off unless the profile is `prod` (`render.yaml` sets it) or `dev` (local database only,
+section 0).** A run with `.env` and no profile does not migrate that database; if its schema is behind,
+startup fails validation instead. With `prod`, starting the app migrates whatever `SUPABASE_URL` points
+to. A misnamed migration file fails startup.
+
+### First production rollout (once)
+
+1. Back up the database (Supabase dashboard, or `pg_dump --schema=app`).
+2. Check that the user in `SUPABASE_URL` may create tables in `app` and owns the existing ones
+   (every row below should show that user), or the migrations fail:
+   `select tablename, tableowner, current_user from pg_tables where schemaname = 'app';`
+3. Use a direct or session-mode connection (port 5432), not the transaction pooler (6543).
+4. Check that the service has `SPRING_PROFILES_ACTIVE=prod`, then deploy. The log should show a baseline at version 0 and then versions 1 to 5.
+5. Confirm: `select version, success from app.flyway_schema_history order by installed_rank;`
+
+`V3` gives a default budget only to users who do not have one.
+
+### Writing a migration
+
+- Add `V<next>__short_name.sql` next to the others and name tables `app.<table>`.
+- Never edit or rename a migration that has been applied anywhere: startup fails on the checksum.
+- If two branches take the same number, renumber the one that merges second.
+- Keep changes additive so the previous app version still works. Drop columns in a later release.
+- Update `db/schemas` (reference only, never executed) and the entities.
+- Test with Docker running: `./gradlew dbTest` (CI runs the same task). It starts a throwaway Postgres
+  with Testcontainers, runs the migration and repository tests, and removes the container.
+
+### Rolling back
+
+- A migration that fails is rolled back by Postgres and the app does not start. Fix the file and redeploy.
+- An applied migration has no automatic undo. Write a new, higher version that reverses it.
+  Do not delete rows from the history table or remove the file.
+- Rolling back only the app is fine while the schema changes are additive.
+- Lost data comes back only from a backup.
 
 ## 2. Environment variables (names only)
 
@@ -19,13 +85,14 @@ statement rolls back the whole file (run the first statement alone to find it).
 | `PLAID_CLIENT_ID`, `PLAID_SECRET` | |
 | `PLAID_ENV` | defaults to `SANDBOX`; set `PRODUCTION` for real banks |
 | `PLAID_WEBHOOK` | public HTTPS URL of `/api/plaid/webhook` |
-| `TOKEN_ENCRYPTION_SECRET`, `TOKEN_ENCRYPTION_SALT` | **back up**; losing them makes every stored Plaid token unreadable |
+| `TOKEN_ENCRYPTION_SECRET`, `TOKEN_ENCRYPTION_SALT` | **back up**; losing them makes every stored Plaid token and TOTP secret unreadable (MFA users cannot log in with their app) |
 | `NOTIFICATION_EMAIL`, `NOTIFICATION_PASS` | Gmail address and an app password (needs 2FA) |
 | `SESSION_COOKIE_SECURE` | sessions branch; the prod profile already forces `true` |
 | `CORS_ALLOWED_ORIGIN` | only if frontend and API are on different origins (they should not be) |
-| `RUN_DB_TESTS` | optional, runs the DB smoke test; leave unset in CI |
+| `RUN_DB_TESTS` | optional, runs the DB smoke test against the local dev database (section 0); leave unset in CI |
 
-Locally these come from `backend/.env` (untracked, via `spring.config.import`).
+Without the `dev` profile, a local run takes these from `backend/.env` (untracked, via `spring.config.import`).
+`.env.example` lists them with safe local values.
 
 ## 3. Hosting: one Render web service (implemented)
 
@@ -51,7 +118,7 @@ Render notes (not re-verified): the free tier sleeps when idle, so Plaid webhook
 the first request is slow. `render.yaml` uses a paid plan (`starter`, about $7/month when last checked). Keep Supabase as the DB.
 
 Remaining manual steps:
-1. Run the DB migrations in Supabase (section 1).
+1. Back up and check the database before the first deploy (section 1).
 2. Create the Render account, connect the backend repo, create the Blueprint from `render.yaml`, and fill the `sync:false` env vars.
 3. Plaid dashboard: register the service URL and set `PLAID_WEBHOOK` to `https://<domain>/api/plaid/webhook` (and the allowed redirect/domain for production).
 4. Optional custom domain in Render (DNS CNAME); update `PLAID_WEBHOOK` to match.
@@ -67,11 +134,24 @@ Remaining manual steps:
 - [ ] App starts (schema validates)
 - [ ] Sign up, log in, restart the service, still logged in
 - [ ] Wrong password 11 times in a minute returns 429
+- [ ] Turn on two-step verification on Profile with a real authenticator app, log out, log in with a code
+- [ ] "Connect bank" is refused before two-step verification is on
+- [ ] Then submit the MFA attestation in the Plaid dashboard (due 2027-06-02)
 - [ ] Link a bank, transactions appear
 - [ ] Plaid webhook arrives (watch logs for verification failures)
 - [ ] Set a low budget and threshold, add a transaction, receive the alert email (check spam)
 - [ ] Settings page saves frequency and threshold
 - [ ] Errors do not show stack traces
+
+## Lost authenticator
+
+A user logs in with a recovery code, then turns two-step verification off and on again. Password reset does
+**not** remove it. With no recovery codes left, an operator must first verify who is asking, then run:
+
+```sql
+delete from app.mfa_recovery_code where user_id = (select id from app."user" where username = '<name>');
+delete from app.user_mfa where user_id = (select id from app."user" where username = '<name>');
+```
 
 ## 6. Rollback
 
@@ -90,3 +170,4 @@ Also:
 
 - Sessions are stored in the database (`app.spring_session*`); leave those tables in place.
 - Do not change `TOKEN_ENCRYPTION_*` when rolling back.
+- Rolling back to an image without MFA silently makes every login password-only again.

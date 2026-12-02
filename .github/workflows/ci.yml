@@ -16,9 +16,9 @@ jobs:
           java-version: '26' # matches the Dockerfile's eclipse-temurin:26
       - uses: gradle/actions/setup-gradle@v4 # caches Gradle
       # RUN_DB_TESTS is intentionally unset so CI never touches a real database
-      - run: ./gradlew test bootJar
+      - run: ./gradlew test dbTest bootJar # dbTest uses the runner's Docker
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: test-report
-          path: build/reports/tests/test
+          path: build/reports/tests
