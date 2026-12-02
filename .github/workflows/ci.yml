@@ -8,13 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    services:
-      postgres: # throwaway, for migrationTest only
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ['5432:5432']
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -23,9 +16,7 @@ jobs:
           java-version: '26' # matches the Dockerfile's eclipse-temurin:26
       - uses: gradle/actions/setup-gradle@v4 # caches Gradle
       # RUN_DB_TESTS is intentionally unset so CI never touches a real database
-      - run: ./gradlew test migrationTest bootJar
-        env:
-          MIGRATION_TEST_DB_URL: jdbc:postgresql://localhost:5432/postgres?user=postgres&password=postgres
+      - run: ./gradlew test dbTest bootJar # dbTest uses the runner's Docker
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
