@@ -310,6 +310,7 @@ class AuthControllerTests {
             UserService.class, MoneyUpUserDetailsService.class, ProtectedController.class})
     static class Config {
         @Bean UserRepository repository() { return mock(UserRepository.class); }
+        @Bean com.moneyup.backend.service.MfaService mfaService() { return mock(com.moneyup.backend.service.MfaService.class); }
         @Bean PasswordResetService passwordResetService() { return mock(PasswordResetService.class); }
     }
 

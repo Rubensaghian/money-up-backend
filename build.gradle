@@ -33,11 +33,27 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-mail'
 	implementation 'org.springframework.boot:spring-boot-starter-session-jdbc'
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	implementation 'org.springframework.boot:spring-boot-starter-flyway'
+	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	runtimeOnly 'org.postgresql:postgresql'
 	// core SDK + logback appender only: no web integration, so it never sees requests
 	implementation 'io.sentry:sentry-logback:8.65.1'
+	testImplementation 'org.testcontainers:testcontainers-postgresql'
 }
 
 tasks.named('test') {
-	useJUnitPlatform()
+	useJUnitPlatform { excludeTags 'db' }
+}
+
+// Real-Postgres tests (Testcontainers, needs Docker); kept out of `test` so that runs anywhere.
+tasks.register('dbTest', Test) {
+	group = 'verification'
+	description = 'Runs the tests tagged db against a throwaway Postgres container.'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform { includeTags 'db' }
+	// A developer's exported SPRING_* variables must not reconfigure the test app.
+	environment.keySet().removeIf { it.startsWith('SPRING_') }
+	outputs.upToDateWhen { false }
 }

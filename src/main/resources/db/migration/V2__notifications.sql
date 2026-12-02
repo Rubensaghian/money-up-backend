@@ -1,4 +1,3 @@
--- Run manually (schema is managed outside the app; ddl-auto=validate).
 ALTER TABLE app."user"
   ADD COLUMN IF NOT EXISTS notifications_enabled boolean NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS notification_frequency text NOT NULL DEFAULT 'EVERY_TRANSACTION'

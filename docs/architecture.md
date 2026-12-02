@@ -1,7 +1,7 @@
 # Architecture
 
 Spring Boot 4.1 backend (`com.moneyup.backend`), Postgres on Supabase (schema `app`,
-`ddl-auto=validate`, so the schema is changed by hand with `db/migrations/*.sql`).
+`ddl-auto=validate`; in the `prod` and `dev` profiles Flyway migrates it at startup from `src/main/resources/db/migration`).
 
 ## Auth and sessions
 
@@ -11,8 +11,11 @@ Server-side session in an HttpOnly cookie. No JWT, no token in browser storage.
 |---|---|
 | Login / signup / CSRF token / logout | `AuthController` (`/api/auth/login`, `/signup`, `/csrf`), logout at `/api/auth/logout` in `SecurityConfig` |
 | Current user | `GET /api/me` (`SessionController`), 401 when no session |
-| Session store | Spring Session JDBC, table `app.spring_session` (`db/migrations/001_spring_session.sql`) |
+| Session store | Spring Session JDBC, table `app.spring_session` (`db/migration/V1__spring_session.sql`) |
 | Session fixation | `ChangeSessionIdAuthenticationStrategy` on login and signup |
+| Two-step login (TOTP) | Login answers 202 `{"mfaRequired":true}` and holds only a 5-minute pending marker in the server session (no `SecurityContext`); `POST /api/auth/login/mfa` signs in. Manage at `/api/profile/mfa` (`MfaController`, `MfaService`, `Totp`) |
+| Bank linking | `/generate_link_token` and `/swap_public_token` answer 428 unless the user has MFA on |
+| Password reset / account deletion | Reset leaves MFA on and voids pending logins. Deletion needs the password (the session already passed MFA) and cascades |
 | CSRF | `HttpSessionCsrfTokenRepository`; the frontend fetches `/api/auth/csrf` before each mutation. Only `POST /api/plaid/webhook` is exempt |
 
 **Branch note:** Spring Session JDBC and the properties below exist only once
@@ -78,7 +81,7 @@ trigger alerts. Users with `notifications_enabled=false` get nothing.
 logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `notificationFrequency`
 (`EVERY_TRANSACTION|ONCE|DAILY_DIGEST`), `alertThresholdPercent` (1-100). Frontend: `/settings` page.
 
-### Columns (`db/migrations/002_notifications.sql`)
+### Columns (`db/migration/V2__notifications.sql`)
 
 - `app."user"`: `notifications_enabled`, `notification_frequency`, `alert_threshold_percent`
 - `app.budget`: `alert_period_start`, `alert_threshold_sent`, `last_over_alert_at`
@@ -92,7 +95,9 @@ logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `no
 
 | Measure | Where |
 |---|---|
-| Login/signup rate limit: 10/min per IP and 10/min per username, 429 | `config/AuthRateLimitFilter` (in memory, single instance) |
+| Rate limit, 429: login/signup/password reset at 10/min per IP and per username; `PUT /api/profile/password` and `DELETE /api/profile` (one shared count) at 10/min per IP and per user id | `config/AuthRateLimitFilter` (runs after the security chain; in memory, single instance) |
+| MFA code guesses: 5 failed per 15 min per user id, and 10 attempts/min per IP, shared by login, enable, disable and regenerate | `config/AuthRateLimitFilter` |
+| TOTP secrets encrypted with the token encryptor; recovery codes (80-bit) stored as SHA-256 and deleted on use; a TOTP time step is accepted once | `MfaService`, `db/migration/V6__mfa.sql` |
 | Password 8+ chars and max 72 UTF-8 bytes (BCrypt limit), username 3-20 | `SignupRequest`, `LoginRequest`, frontend `SignUp.tsx` |
 | CORS origin from env, default `http://localhost:5173`; no credentials, so cookie auth is same-origin only | `SecurityConfig`, `CORS_ALLOWED_ORIGIN` |
 | Prod profile: secure cookie, `forward-headers-strategy=native`, no stack traces/messages in errors | `application-prod.properties` |

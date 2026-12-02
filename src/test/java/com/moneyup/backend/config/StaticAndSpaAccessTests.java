@@ -55,7 +55,7 @@ class StaticAndSpaAccessTests {
 
     @Test
     void apiAndUnknownPathsStayProtected() throws Exception {
-        for (String path : new String[]{"/api/me", "/api/accounts", "/api/budgets", "/api/transactions", "/api/budget", "/unknown", "/actuator/health"}) {
+        for (String path : new String[]{"/api/me", "/api/accounts", "/api/budgets", "/api/transactions", "/api/budget", "/unknown"}) {
             mvc.perform(get(path)).andExpect(status().isUnauthorized());
         }
         mvc.perform(post("/generate_link_token")).andExpect(status().isForbidden());
