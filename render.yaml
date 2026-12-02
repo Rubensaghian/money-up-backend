@@ -7,6 +7,7 @@ services:
     runtime: docker
     plan: starter
     dockerfilePath: ./Dockerfile
+    autoDeployTrigger: checksPass # deploy main only after CI is green
     healthCheckPath: /actuator/health # public, checks the database
     envVars:
       - key: SPRING_PROFILES_ACTIVE
