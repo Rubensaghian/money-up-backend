@@ -47,9 +47,44 @@ class AuthRateLimitFilterTests {
     }
 
     @Test
+    void nonTextUsernamesCountTowardTheSameUser() throws Exception {
+        for (int i = 0; i < AuthRateLimitFilter.LIMIT; i++) {
+            var request = new MockHttpServletRequest("POST", "/api/auth/login");
+            request.setRemoteAddr("9.9.9." + i);
+            request.setContent("{\"username\":12345,\"password\":\"x\"}".getBytes());
+            var response = new MockHttpServletResponse();
+            filter.doFilter(request, response, new MockFilterChain());
+            assertEquals(200, response.getStatus());
+        }
+        assertEquals(429, post("/api/auth/login", "8.8.8.8", "12345"));
+    }
+
+    @Test
     void encodedPathsAreStillLimited() throws Exception {
         for (int i = 0; i < AuthRateLimitFilter.LIMIT; i++) assertEquals(200, post("/api/auth/%6Cogin", "1.1.1.1", "u" + i));
         assertEquals(429, post("/api/auth/login", "1.1.1.1", "fresh"));
+    }
+
+    @Test
+    void codeCountOutlivesTheSweepOfShorterWindows() throws Exception {
+        var session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute(com.moneyup.backend.service.MfaService.PENDING_LOGIN,
+                new com.moneyup.backend.service.MfaService.PendingLogin(java.util.UUID.randomUUID(), "x", 0));
+        java.util.concurrent.Callable<Integer> attempt = () -> {
+            var request = new MockHttpServletRequest("POST", "/api/auth/login/mfa");
+            request.setSession(session);
+            request.setRemoteAddr("5.5.5.5");
+            var response = new MockHttpServletResponse();
+            // a wrong code: only failures stay counted
+            filter.doFilter(request, response, (req, res) -> ((MockHttpServletResponse) res).setStatus(400));
+            return response.getStatus();
+        };
+        for (int i = 0; i < AuthRateLimitFilter.CODE_LIMIT; i++) assertEquals(400, attempt.call());
+        now.addAndGet(61_000);
+        for (int i = 0; i <= 10_001; i++) post("/api/auth/login", "ip" + i, "user" + i); // triggers the sweep
+        assertEquals(429, attempt.call());
+        now.addAndGet(15 * 60_000);
+        assertEquals(400, attempt.call());
     }
 
     @Test

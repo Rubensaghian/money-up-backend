@@ -1,5 +1,6 @@
 package com.moneyup.backend.controller;
 
+import com.moneyup.backend.service.MfaService;
 import com.moneyup.backend.service.PlaidService;
 import com.moneyup.backend.dto.ConnectionSetupResponse;
 import com.moneyup.backend.dto.PlaidConnectionResponse;
@@ -7,12 +8,14 @@ import com.moneyup.backend.dto.PublicTokenRequest;
 
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.util.List;
@@ -23,14 +26,18 @@ public class PlaidController {
 
    private final PlaidService plaidService;
 
-    public PlaidController(PlaidService plaidService) {
+    private final MfaService mfaService;
+
+    public PlaidController(PlaidService plaidService, MfaService mfaService) {
        this.plaidService = plaidService;
+       this.mfaService = mfaService;
     }
 
     @PostMapping("/generate_link_token")
     public Map<String,String> generateLinkToken(Authentication authentication) throws IOException {
         String username = authentication.getName();
 
+        requireMfa(username);
         String linkToken = plaidService.createLinkToken(username);
 
         return Map.of("link_token", linkToken);
@@ -42,8 +49,17 @@ public class PlaidController {
 
         String username = authentication.getName();
 
+        requireMfa(username);
         String publicToken = request.publicToken();
         return plaidService.swapPublicToken(publicToken, username);
+    }
+
+    // Plaid requires MFA wherever Link runs. 428 lets the frontend point the user to the setup.
+    private void requireMfa(String username) {
+        if (!mfaService.isEnabled(username)) {
+            throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED,
+                    "Turn on two-step verification on your Profile page before connecting a bank.");
+        }
     }
 
     @GetMapping("/api/accounts")

@@ -201,6 +201,7 @@ class BudgetControllerTests {
     @Import({SecurityConfig.class, PasswordConfig.class, BudgetController.class, BudgetExceptionHandler.class,
             AuthController.class, AuthExceptionHandler.class})
     static class Config {
+        @Bean com.moneyup.backend.service.MfaService mfaService() { return mock(com.moneyup.backend.service.MfaService.class); }
         @Bean BudgetService budgets() { return mock(BudgetService.class); }
         @Bean UserService users() { return mock(UserService.class); }
         @Bean com.moneyup.backend.service.PasswordResetService passwordResetService() { return mock(com.moneyup.backend.service.PasswordResetService.class); }
