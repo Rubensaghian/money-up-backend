@@ -122,7 +122,7 @@ public class PlaidService {
             initialized = true;
         } catch (IOException exception) {
             // Linking succeeded;
-            logger.warn("Could not initialize saved bank connection {}", saved.getId(), exception);
+            logger.error("Could not initialize saved bank connection {}", saved.getId(), exception);
             initialized = false;
         }
 
@@ -222,7 +222,7 @@ public class PlaidService {
             User user = userRepository.findById(connection.getUserId()).orElseThrow();
             refreshAccounts(connection, user);
         } catch (Exception exception) {
-            logger.warn("Could not refresh accounts after sync for connection {}", connectionId, exception);
+            logger.error("Could not refresh accounts after sync for connection {}", connectionId, exception);
         }
     }
 }

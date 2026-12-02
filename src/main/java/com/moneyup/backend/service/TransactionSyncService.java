@@ -97,7 +97,7 @@ public class TransactionSyncService {
         try {
             budgetAlertService.onTransactionsSaved(newTransactions);
         } catch (Exception e) {
-            log.warn("Budget alert evaluation failed: {}", e.toString()); // never break sync
+            log.error("Budget alert evaluation failed", e); // never break sync
         }
     }
 

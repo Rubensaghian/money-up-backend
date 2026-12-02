@@ -37,6 +37,8 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	runtimeOnly 'org.postgresql:postgresql'
+	// core SDK + logback appender only: no web integration, so it never sees requests
+	implementation 'io.sentry:sentry-logback:8.65.1'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 }
 
