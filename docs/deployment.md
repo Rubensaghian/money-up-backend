@@ -1,8 +1,37 @@
 # Deployment
 
+## 0. Local development (no real credentials)
+
+Needs Docker. From the repo root:
+
+```bash
+docker compose up -d --wait                  # Postgres on localhost:55433
+SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun # Flyway builds the schema, app on :8080
+docker compose down                          # add -v to delete the data
+RUN_DB_TESTS=1 ./gradlew test                # optional smoke test, needs the database up
+```
+
+The `dev` profile:
+
+- **Never reads `.env`.** Set the profile in the shell or IDE run configuration, as above; a line in `.env` does not do it.
+- Refuses to start if an environment variable or argument points it at a non-local database or non-sandbox Plaid.
+- Logs emails (including password-reset links) instead of sending them.
+
+Compose does not load `db/schemas`: those files are reference only and Flyway owns the schema.
+Do not point `migrationTest` at this database, because it drops schema `app`.
+
+**Plaid:** sign-up, log-in, budgets and settings work with no account. Linking a bank and syncing need
+sandbox keys, passed as environment variables:
+
+```bash
+PLAID_CLIENT_ID=<id> PLAID_SECRET=<sandbox secret> SPRING_PROFILES_ACTIVE=dev ./gradlew bootRun
+```
+
+Webhooks also need a public tunnel to `/api/plaid/webhook`, passed as `PLAID_WEBHOOK`.
+
 ## 1. Database migrations (Flyway)
 
-With the `prod` profile, the app runs `src/main/resources/db/migration` at startup, before Hibernate
+With the `prod` or `dev` profile, the app runs `src/main/resources/db/migration` at startup, before Hibernate
 validates the schema.
 Applied versions are recorded in `app.flyway_schema_history`. Nothing is run by hand any more.
 
@@ -12,10 +41,10 @@ Applied versions are recorded in `app.flyway_schema_history`. Nothing is run by 
 | Set up by hand, no history table | baselined at 0 (`V0` skipped), then `V1` onward all run. They are safe over already-applied changes, so it does not matter which old scripts were run |
 | Already managed by Flyway | only new versions run |
 
-**Flyway is off unless `SPRING_PROFILES_ACTIVE=prod`** (`render.yaml` sets it), so a local run with
-`.env` does not migrate that database; if its schema is behind, startup fails validation instead.
-With `prod`, starting the app migrates whatever `SUPABASE_URL` points to. A misnamed migration file
-fails startup.
+**Flyway is off unless the profile is `prod` (`render.yaml` sets it) or `dev` (local database only,
+section 0).** A run with `.env` and no profile does not migrate that database; if its schema is behind,
+startup fails validation instead. With `prod`, starting the app migrates whatever `SUPABASE_URL` points
+to. A misnamed migration file fails startup.
 
 ### First production rollout (once)
 
@@ -24,7 +53,7 @@ fails startup.
    (every row below should show that user), or the migrations fail:
    `select tablename, tableowner, current_user from pg_tables where schemaname = 'app';`
 3. Use a direct or session-mode connection (port 5432), not the transaction pooler (6543).
-4. Check that the service has `SPRING_PROFILES_ACTIVE=prod`, then deploy. The log should show a baseline at version 0 and then versions 1 to 6.
+4. Check that the service has `SPRING_PROFILES_ACTIVE=prod`, then deploy. The log should show a baseline at version 0 and then versions 1 to 5.
 5. Confirm: `select version, success from app.flyway_schema_history order by installed_rank;`
 
 `V3` gives a default budget only to users who do not have one.
@@ -60,9 +89,10 @@ fails startup.
 | `NOTIFICATION_EMAIL`, `NOTIFICATION_PASS` | Gmail address and an app password (needs 2FA) |
 | `SESSION_COOKIE_SECURE` | sessions branch; the prod profile already forces `true` |
 | `CORS_ALLOWED_ORIGIN` | only if frontend and API are on different origins (they should not be) |
-| `RUN_DB_TESTS` | optional, runs the DB smoke test; leave unset in CI |
+| `RUN_DB_TESTS` | optional, runs the DB smoke test against the local dev database (section 0); leave unset in CI |
 
-Locally these come from `backend/.env` (untracked, via `spring.config.import`).
+Without the `dev` profile, a local run takes these from `backend/.env` (untracked, via `spring.config.import`).
+`.env.example` lists them with safe local values.
 
 ## 3. Hosting: one Render web service (implemented)
 
