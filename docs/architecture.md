@@ -1,7 +1,7 @@
 # Architecture
 
 Spring Boot 4.1 backend (`com.moneyup.backend`), Postgres on Supabase (schema `app`,
-`ddl-auto=validate`; Flyway migrates it at startup from `src/main/resources/db/migration`).
+`ddl-auto=validate`; in the `prod` and `dev` profiles Flyway migrates it at startup from `src/main/resources/db/migration`).
 
 ## Auth and sessions
 

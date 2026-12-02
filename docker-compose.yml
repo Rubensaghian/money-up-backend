@@ -1,4 +1,4 @@
-# Local dev database only. Flyway creates the schema when the app starts, so nothing is loaded here.
+# Local dev database only. Flyway creates the schema when the app starts with the dev profile, so nothing is loaded here.
 name: moneyup-dev
 services:
   db:

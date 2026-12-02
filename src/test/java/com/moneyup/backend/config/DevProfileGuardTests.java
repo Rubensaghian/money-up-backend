@@ -33,6 +33,7 @@ class DevProfileGuardTests {
         ConfigDataEnvironmentPostProcessor.applyTo(environment, null, null, "dev");
 
         assertEquals("app", environment.getProperty("spring.flyway.schemas"));
+        assertEquals("true", environment.getProperty("spring.flyway.enabled"));
         assertNull(environment.getProperty("spring.config.import"));
         assertDoesNotThrow(() -> DevProfileGuard.check(environment));
     }
