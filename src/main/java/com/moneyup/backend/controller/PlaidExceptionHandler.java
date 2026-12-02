@@ -1,5 +1,7 @@
 package com.moneyup.backend.controller;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -13,14 +15,18 @@ import java.util.Map;
 
 @RestControllerAdvice(assignableTypes = PlaidController.class)
 public class PlaidExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(PlaidExceptionHandler.class);
+
     @ExceptionHandler(IOException.class)
     public ResponseEntity<Map<String, String>> plaidUnavailable(IOException exception) {
+        log.error("Plaid request failed", exception);
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body(Map.of("message", "Could not retrieve bank data from Plaid. Please try again."));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, String>> requestFailed(ResponseStatusException exception) {
+        if (exception.getStatusCode().is5xxServerError()) log.error("Plaid request failed", exception);
         return ResponseEntity.status(exception.getStatusCode())
                 .body(Map.of("message", exception.getReason() == null ? "The request failed." : exception.getReason()));
     }
