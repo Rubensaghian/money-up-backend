@@ -5,6 +5,7 @@ import com.moneyup.backend.config.SecurityConfig;
 import com.moneyup.backend.dto.AccountResponse;
 import com.moneyup.backend.dto.ConnectionSetupResponse;
 import com.moneyup.backend.dto.PlaidConnectionResponse;
+import com.moneyup.backend.service.MfaService;
 import com.moneyup.backend.service.MoneyUpUserDetailsService;
 import com.moneyup.backend.service.PlaidService;
 import com.moneyup.backend.service.UserService;
@@ -49,11 +50,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PlaidControllerTests {
     @Autowired WebApplicationContext context;
     @Autowired PlaidService service;
+    @Autowired MfaService mfaService;
     private MockMvc mvc;
 
     @BeforeEach
     void setup() {
-        reset(service);
+        reset(service, mfaService);
+        when(mfaService.isEnabled("alice")).thenReturn(true);
         SecurityContextHolder.clearContext();
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
@@ -111,6 +114,20 @@ class PlaidControllerTests {
         mvc.perform(get("/api/accounts").session(authenticatedSession()))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
+    }
+
+    @Test
+    void bankLinkingIsRefusedWithoutMfaBeforePlaidIsCalled() throws Exception {
+        when(mfaService.isEnabled("alice")).thenReturn(false);
+        MockHttpSession session = authenticatedSession();
+        CsrfToken csrf = csrf(session);
+        for (var request : List.of(post("/generate_link_token"), post("/swap_public_token")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"public_token\":\"public-test\"}"))) {
+            mvc.perform(request.session(session).header(csrf.getHeaderName(), csrf.getToken()))
+                    .andExpect(status().isPreconditionRequired())
+                    .andExpect(jsonPath("$.message").isNotEmpty());
+        }
+        verifyNoInteractions(service);
     }
 
     @Test
@@ -192,6 +209,7 @@ class PlaidControllerTests {
             AuthController.class, AuthExceptionHandler.class})
     static class Config {
         @Bean PlaidService plaidService() { return mock(PlaidService.class); }
+        @Bean MfaService mfaService() { return mock(MfaService.class); }
         @Bean UserService userService() { return mock(UserService.class); }
         @Bean com.moneyup.backend.service.PasswordResetService passwordResetService() { return mock(com.moneyup.backend.service.PasswordResetService.class); }
         @Bean MoneyUpUserDetailsService userDetailsService() { return mock(MoneyUpUserDetailsService.class); }

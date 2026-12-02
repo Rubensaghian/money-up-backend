@@ -97,6 +97,7 @@ public class BudgetService {
 
     @Transactional
     public BudgetResponse setDefault(UUID id, String username) {
+        cache.evict(username);
         User user = currentUser(username);
         Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
         makeOnlyDefault(user.getId(), id);
