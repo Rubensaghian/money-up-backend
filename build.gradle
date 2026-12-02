@@ -50,5 +50,7 @@ tasks.register('dbTest', Test) {
 	testClassesDirs = sourceSets.test.output.classesDirs
 	classpath = sourceSets.test.runtimeClasspath
 	useJUnitPlatform { includeTags 'db' }
+	// A developer's exported SPRING_* variables must not reconfigure the test app.
+	environment.keySet().removeIf { it.startsWith('SPRING_') }
 	outputs.upToDateWhen { false }
 }

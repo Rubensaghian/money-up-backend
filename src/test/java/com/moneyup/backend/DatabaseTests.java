@@ -55,7 +55,7 @@ class DatabaseTests extends PostgresTest {
 	void settingTheDefaultSwapsItAndRefreshesTheCachedList() {
 		User user = newUser();
 		UUID account = newAccount(user);
-		newBudget(user, "a", account);
+		UUID a = newBudget(user, "a", account);
 		UUID b = newBudget(user, "b", account);
 		assertEquals(List.of("a"), listedDefaults(user)); // also fills the cache
 
@@ -63,6 +63,10 @@ class DatabaseTests extends PostgresTest {
 
 		assertEquals(List.of("b"), storedDefaults(user));
 		assertEquals(List.of("b"), listedDefaults(user));
+
+		// Back to the older row: a single-UPDATE swap only breaks the unique index in this direction.
+		budgetService.setDefault(a, user.getUsername());
+		assertEquals(List.of("a"), storedDefaults(user));
 	}
 
 	@Test
