@@ -33,9 +33,21 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-mail'
 	implementation 'org.springframework.boot:spring-boot-starter-session-jdbc'
+	implementation 'org.springframework.boot:spring-boot-starter-flyway'
+	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	runtimeOnly 'org.postgresql:postgresql'
 }
 
 tasks.named('test') {
-	useJUnitPlatform()
+	useJUnitPlatform { excludeTags 'migration' }
+}
+
+// Needs a throwaway local Postgres (it drops schema app); see docs/deployment.md.
+tasks.register('migrationTest', Test) {
+	group = 'verification'
+	description = 'Tests the Flyway migrations against the Postgres at MIGRATION_TEST_DB_URL.'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform { includeTags 'migration' }
+	outputs.upToDateWhen { false }
 }

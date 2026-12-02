@@ -1,14 +1,52 @@
 # Deployment
 
-## 1. Database (Supabase SQL editor)
+## 1. Database migrations (Flyway)
 
-Run every file in `db/migrations` in numeric order: `001_spring_session.sql`, then
-`002_notifications.sql`. Both use `if not exists`, so re-running is safe. Do this **before** the
-app starts; `ddl-auto=validate` fails startup if columns are missing, and sessions need the
-`app.spring_session*` tables. The Supabase editor runs a script as one transaction, so one failing
-statement rolls back the whole file (run the first statement alone to find it).
+The app runs `src/main/resources/db/migration` at startup, before Hibernate validates the schema.
+Applied versions are recorded in `app.flyway_schema_history`. Nothing is run by hand any more.
 
-`001` ships on branch `feature/durable-sessions`.
+| Database | What happens on startup |
+|---|---|
+| Empty | `V0` (base schema) to the latest run |
+| Set up by hand, no history table | baselined at 0 (`V0` skipped), then `V1` onward all run. They are safe over already-applied changes, so it does not matter which old scripts were run |
+| Already managed by Flyway | only new versions run |
+
+**Starting the app migrates whatever `SUPABASE_URL` points to**, including a local run with `.env`.
+
+### First production rollout (once)
+
+1. Back up the database (Supabase dashboard, or `pg_dump --schema=app`).
+2. Check that the user in `SUPABASE_URL` may create tables in `app` and owns the existing ones
+   (every row below should show that user), or the migrations fail:
+   `select tablename, tableowner, current_user from pg_tables where schemaname = 'app';`
+3. Use a direct or session-mode connection (port 5432), not the transaction pooler (6543).
+4. Deploy. The log should show a baseline at version 0 and then versions 1 to 5.
+5. Confirm: `select version, success from app.flyway_schema_history order by installed_rank;`
+
+`V3` gives a default budget only to users who do not have one.
+
+### Writing a migration
+
+- Add `V<next>__short_name.sql` next to the others and name tables `app.<table>`.
+- Never edit or rename a migration that has been applied anywhere: startup fails on the checksum.
+- If two branches take the same number, renumber the one that merges second.
+- Keep changes additive so the previous app version still works. Drop columns in a later release.
+- Update `db/schemas` (reference only, never executed) and the entities.
+- Test on a throwaway database (it drops schema `app`; CI runs the same task):
+
+```bash
+docker run -d --rm --name mu-migration -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:17
+MIGRATION_TEST_DB_URL='jdbc:postgresql://localhost:55432/postgres?user=postgres&password=postgres' ./gradlew migrationTest
+docker stop mu-migration
+```
+
+### Rolling back
+
+- A migration that fails is rolled back by Postgres and the app does not start. Fix the file and redeploy.
+- An applied migration has no automatic undo. Write a new, higher version that reverses it.
+  Do not delete rows from the history table or remove the file.
+- Rolling back only the app is fine while the schema changes are additive.
+- Lost data comes back only from a backup.
 
 ## 2. Environment variables (names only)
 
@@ -51,7 +89,7 @@ Render notes (not re-verified): the free tier sleeps when idle, so Plaid webhook
 the first request is slow. `render.yaml` uses a paid plan (`starter`, about $7/month when last checked). Keep Supabase as the DB.
 
 Remaining manual steps:
-1. Run the DB migrations in Supabase (section 1).
+1. Back up and check the database before the first deploy (section 1).
 2. Create the Render account, connect the backend repo, create the Blueprint from `render.yaml`, and fill the `sync:false` env vars.
 3. Plaid dashboard: register the service URL and set `PLAID_WEBHOOK` to `https://<domain>/api/plaid/webhook` (and the allowed redirect/domain for production).
 4. Optional custom domain in Render (DNS CNAME); update `PLAID_WEBHOOK` to match.

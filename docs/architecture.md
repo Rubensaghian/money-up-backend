@@ -1,7 +1,7 @@
 # Architecture
 
 Spring Boot 4.1 backend (`com.moneyup.backend`), Postgres on Supabase (schema `app`,
-`ddl-auto=validate`, so the schema is changed by hand with `db/migrations/*.sql`).
+`ddl-auto=validate`; Flyway migrates it at startup from `src/main/resources/db/migration`).
 
 ## Auth and sessions
 
@@ -11,7 +11,7 @@ Server-side session in an HttpOnly cookie. No JWT, no token in browser storage.
 |---|---|
 | Login / signup / CSRF token / logout | `AuthController` (`/api/auth/login`, `/signup`, `/csrf`), logout at `/api/auth/logout` in `SecurityConfig` |
 | Current user | `GET /api/me` (`SessionController`), 401 when no session |
-| Session store | Spring Session JDBC, table `app.spring_session` (`db/migrations/001_spring_session.sql`) |
+| Session store | Spring Session JDBC, table `app.spring_session` (`db/migration/V1__spring_session.sql`) |
 | Session fixation | `ChangeSessionIdAuthenticationStrategy` on login and signup |
 | CSRF | `HttpSessionCsrfTokenRepository`; the frontend fetches `/api/auth/csrf` before each mutation. Only `POST /api/plaid/webhook` is exempt |
 
@@ -78,7 +78,7 @@ trigger alerts. Users with `notifications_enabled=false` get nothing.
 logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `notificationFrequency`
 (`EVERY_TRANSACTION|ONCE|DAILY_DIGEST`), `alertThresholdPercent` (1-100). Frontend: `/settings` page.
 
-### Columns (`db/migrations/002_notifications.sql`)
+### Columns (`db/migration/V2__notifications.sql`)
 
 - `app."user"`: `notifications_enabled`, `notification_frequency`, `alert_threshold_percent`
 - `app.budget`: `alert_period_start`, `alert_threshold_sent`, `last_over_alert_at`
