@@ -132,6 +132,7 @@ class ProfileControllerTests {
     @Import({SecurityConfig.class, PasswordConfig.class, AuthController.class, AuthExceptionHandler.class,
             SessionController.class, UserService.class, MoneyUpUserDetailsService.class, ProfileController.class})
     static class Config {
+        @Bean com.moneyup.backend.service.MfaService mfaService() { return mock(com.moneyup.backend.service.MfaService.class); }
         @Bean UserRepository repository() { return mock(UserRepository.class); }
         @Bean ProfileService profile() { return mock(ProfileService.class); }
         @Bean com.moneyup.backend.service.PasswordResetService passwordResetService() { return mock(com.moneyup.backend.service.PasswordResetService.class); }

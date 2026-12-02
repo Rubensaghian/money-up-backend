@@ -1,6 +1,7 @@
 package com.moneyup.backend.config;
 
 import com.moneyup.backend.Repository.UserRepository;
+import com.moneyup.backend.service.MfaService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
@@ -29,13 +30,17 @@ import java.util.Deque;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-// shortcut: in-memory fixed limits (10/min per IP, 10/min per username or user), single instance only; move to a shared store (Redis) if scaled out.
+// shortcut: in-memory fixed limits (10/min per IP, 10/min per username or user; MFA codes 5 per 15 min per user),
+// single instance and reset by a restart; move to a shared store (Redis) if scaled out.
 @Component
 // Runs just AFTER the Spring Security chain: the password-confirm endpoints need the session's authenticated user.
 @Order(SecurityFilterProperties.DEFAULT_FILTER_ORDER + 1)
 public class AuthRateLimitFilter extends OncePerRequestFilter {
     static final int LIMIT = 10;
     private static final long WINDOW_MS = 60_000;
+    // Much stricter: at 10/min a password holder gets ~14,000 six-digit guesses a day.
+    static final int CODE_LIMIT = 5;
+    private static final long CODE_WINDOW_MS = 15 * 60_000;
     private static final int MAX_BODY = 4096;
     private static final ObjectMapper MAPPER = new ObjectMapper();
     // Matched like MVC matches (decoded path), so e.g. /api/auth/%6Cogin can't slip past.
@@ -43,7 +48,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             matcher(HttpMethod.POST, "/api/auth/login"), matcher(HttpMethod.POST, "/api/auth/signup"),
             matcher(HttpMethod.POST, "/api/auth/forgot-password"), matcher(HttpMethod.POST, "/api/auth/reset-password"));
     private static final RequestMatcher PASSWORD_CONFIRM = new OrRequestMatcher(
-            matcher(HttpMethod.PUT, "/api/profile/password"), matcher(HttpMethod.DELETE, "/api/profile"));
+            matcher(HttpMethod.PUT, "/api/profile/password"), matcher(HttpMethod.DELETE, "/api/profile"),
+            matcher(HttpMethod.POST, "/api/profile/mfa/setup"));
+    private static final RequestMatcher LOGIN_CODE = matcher(HttpMethod.POST, "/api/auth/login/mfa");
+    // Every place a code can be guessed shares one per-user count.
+    private static final RequestMatcher CODE = new OrRequestMatcher(LOGIN_CODE,
+            matcher(HttpMethod.POST, "/api/profile/mfa/enable"), matcher(HttpMethod.POST, "/api/profile/mfa/disable"),
+            matcher(HttpMethod.POST, "/api/profile/mfa/recovery-codes"));
 
     private final Map<String, Deque<Long>> hits = new ConcurrentHashMap<>();
     private final UserRepository users;
@@ -65,15 +76,20 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !PUBLIC_AUTH.matches(request) && !PASSWORD_CONFIRM.matches(request);
+        return !PUBLIC_AUTH.matches(request) && !PASSWORD_CONFIRM.matches(request) && !CODE.matches(request);
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (CODE.matches(request)) {
+            if (allowCode(request)) chain.doFilter(request, response);
+            else tooManyAttempts(response, CODE_WINDOW_MS);
+            return;
+        }
         if (PASSWORD_CONFIRM.matches(request)) {
             if (allowPasswordConfirm(request)) chain.doFilter(request, response);
-            else tooManyAttempts(response);
+            else tooManyAttempts(response, WINDOW_MS);
             return;
         }
         byte[] body = request.getInputStream().readNBytes(MAX_BODY + 1);
@@ -84,7 +100,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         boolean limited = !allow("ip:" + request.getRemoteAddr())
                 | (username != null && !allow("user:" + username.toLowerCase()));
         if (limited) {
-            tooManyAttempts(response);
+            tooManyAttempts(response, WINDOW_MS);
             return;
         }
         if (tooBig) {
@@ -110,15 +126,34 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         boolean allowed = allow("confirm-ip:" + request.getRemoteAddr());
         Principal principal = request.getUserPrincipal();
         if (principal == null) return allowed;
-        // Keyed by id, not name: renaming needs no password and must not reset the count.
-        String user = users.findByUsername(principal.getName())
-                .map(found -> String.valueOf(found.getId())).orElse(principal.getName());
-        return allow("confirm-user:" + user) & allowed;
+        return allow("confirm-user:" + userKey(principal)) & allowed;
     }
 
-    private static void tooManyAttempts(HttpServletResponse response) throws IOException {
+    // Keyed by the user id held server side, so restarting the login or using a new session resets nothing.
+    private boolean allowCode(HttpServletRequest request) {
+        if (!allow("mfa-ip:" + request.getRemoteAddr())) return false;
+        String user = null;
+        if (LOGIN_CODE.matches(request)) {
+            var session = request.getSession(false);
+            if (session != null && session.getAttribute(MfaService.PENDING_LOGIN) instanceof MfaService.PendingLogin pending) {
+                user = String.valueOf(pending.userId());
+            }
+        } else if (request.getUserPrincipal() != null) {
+            user = userKey(request.getUserPrincipal());
+        }
+        // no user means the request is rejected anyway
+        return user == null || allow("mfa-user:" + user, CODE_LIMIT, CODE_WINDOW_MS);
+    }
+
+    // Keyed by id, not name: renaming needs no password and must not reset the count.
+    private String userKey(Principal principal) {
+        return users.findByUsername(principal.getName())
+                .map(found -> String.valueOf(found.getId())).orElse(principal.getName());
+    }
+
+    private static void tooManyAttempts(HttpServletResponse response, long windowMs) throws IOException {
         response.setStatus(429);
-        response.setHeader("Retry-After", "60");
+        response.setHeader("Retry-After", String.valueOf(windowMs / 1000));
         response.setContentType("application/json");
         response.getWriter().write("{\"message\":\"Too many attempts. Please try again later.\"}");
     }
@@ -133,16 +168,21 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     private boolean allow(String key) {
+        return allow(key, LIMIT, WINDOW_MS);
+    }
+
+    private boolean allow(String key, int limit, long windowMs) {
         long now = clock.millis();
         if (hits.size() > 10_000) { // bound memory against random-username floods
             hits.entrySet().removeIf(e -> {
-                synchronized (e.getValue()) { return e.getValue().isEmpty() || now - e.getValue().peekLast() >= WINDOW_MS; }
+                long keep = e.getKey().startsWith("mfa-user:") ? CODE_WINDOW_MS : WINDOW_MS;
+                synchronized (e.getValue()) { return e.getValue().isEmpty() || now - e.getValue().peekLast() >= keep; }
             });
         }
         Deque<Long> times = hits.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (times) {
-            while (!times.isEmpty() && now - times.peekFirst() >= WINDOW_MS) times.pollFirst();
-            if (times.size() >= LIMIT) return false;
+            while (!times.isEmpty() && now - times.peekFirst() >= windowMs) times.pollFirst();
+            if (times.size() >= limit) return false;
             times.addLast(now);
             return true;
         }

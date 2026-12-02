@@ -53,6 +53,27 @@ class AuthRateLimitFilterTests {
     }
 
     @Test
+    void codeCountOutlivesTheSweepOfShorterWindows() throws Exception {
+        var session = new org.springframework.mock.web.MockHttpSession();
+        session.setAttribute(com.moneyup.backend.service.MfaService.PENDING_LOGIN,
+                new com.moneyup.backend.service.MfaService.PendingLogin(java.util.UUID.randomUUID(), "x", 0));
+        java.util.concurrent.Callable<Integer> attempt = () -> {
+            var request = new MockHttpServletRequest("POST", "/api/auth/login/mfa");
+            request.setSession(session);
+            request.setRemoteAddr("5.5.5.5");
+            var response = new MockHttpServletResponse();
+            filter.doFilter(request, response, new MockFilterChain());
+            return response.getStatus();
+        };
+        for (int i = 0; i < AuthRateLimitFilter.CODE_LIMIT; i++) assertEquals(200, attempt.call());
+        now.addAndGet(61_000);
+        for (int i = 0; i <= 10_001; i++) post("/api/auth/login", "ip" + i, "user" + i); // triggers the sweep
+        assertEquals(429, attempt.call());
+        now.addAndGet(15 * 60_000);
+        assertEquals(200, attempt.call());
+    }
+
+    @Test
     void ignoresOtherPaths() throws Exception {
         for (int i = 0; i < 20; i++) assertEquals(200, post("/api/budgets", "1.1.1.1", "alice"));
     }
