@@ -176,7 +176,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private static String usernameOf(byte[] body) {
         try {
             JsonNode name = MAPPER.readTree(body).get("username");
-            return name != null && name.isTextual() ? name.asText() : null;
+            // any scalar: the app binds {"username":12345} to the string "12345"
+            return name != null && name.isValueNode() && !name.isNull() ? name.asText() : null;
         } catch (RuntimeException e) {
             return null; // controller will reject malformed JSON
         }

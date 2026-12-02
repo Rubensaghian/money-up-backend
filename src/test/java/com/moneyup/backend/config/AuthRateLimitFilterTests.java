@@ -47,6 +47,19 @@ class AuthRateLimitFilterTests {
     }
 
     @Test
+    void nonTextUsernamesCountTowardTheSameUser() throws Exception {
+        for (int i = 0; i < AuthRateLimitFilter.LIMIT; i++) {
+            var request = new MockHttpServletRequest("POST", "/api/auth/login");
+            request.setRemoteAddr("9.9.9." + i);
+            request.setContent("{\"username\":12345,\"password\":\"x\"}".getBytes());
+            var response = new MockHttpServletResponse();
+            filter.doFilter(request, response, new MockFilterChain());
+            assertEquals(200, response.getStatus());
+        }
+        assertEquals(429, post("/api/auth/login", "8.8.8.8", "12345"));
+    }
+
+    @Test
     void encodedPathsAreStillLimited() throws Exception {
         for (int i = 0; i < AuthRateLimitFilter.LIMIT; i++) assertEquals(200, post("/api/auth/%6Cogin", "1.1.1.1", "u" + i));
         assertEquals(429, post("/api/auth/login", "1.1.1.1", "fresh"));
