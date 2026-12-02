@@ -117,10 +117,11 @@ webhook URL because it is written to Plaid):
 
 ```
 SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=2 \
-./gradlew bootRun --args='--moneyup.sync-all=true --spring.main.web-application-type=none'
+./gradlew bootRun --args='--moneyup.sync-all=true --server.port=0'
 ```
 
-Keep the pool at 2: the Supabase session pooler allows only 15 clients. The same flags work with
+The job needs web mode (do not set `web-application-type=none`, startup fails); `--server.port=0` picks a free
+port so it does not clash with a running service. Keep the pool at 2: the Supabase session pooler allows only 15 clients. The same flags work with
 `java -jar app.jar ...`, so it can also run as a Render Cron Job or one-off job using the same Docker image.
 
 A large catch-up sync can send a burst of budget alert emails (at most one per budget per batch).

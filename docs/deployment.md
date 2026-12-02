@@ -164,7 +164,7 @@ After either restore:
 2. Resume the service with the same `TOKEN_ENCRYPTION_*` values.
 3. Catch up bank data in the Render shell (flags as in [architecture.md](architecture.md#manual-sync-operator-only);
    pool of 2 because the Supabase session pooler allows only 15 clients):
-   `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=2 java -jar /app.jar --moneyup.sync-all=true --spring.main.web-application-type=none`
+   `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=2 java -jar /app.jar --moneyup.sync-all=true --server.port=0`
 4. Run the first-run checklist (section 5). Tell users that changes after the restore point
    (signups, password changes, budgets, deletions) must be redone, and delete again any account
    that was deleted after that point.
