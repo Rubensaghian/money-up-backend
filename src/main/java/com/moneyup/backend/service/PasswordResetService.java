@@ -83,7 +83,7 @@ public class PasswordResetService {
             try {
                 sender.send(to, subject, body);
             } catch (Exception e) {
-                log.warn("Password reset email failed", e);
+                log.error("Password reset email failed", e);
             }
         });
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

@@ -31,8 +31,8 @@ public class NotificationService {
             try {
                 channel.send(userId, subject, body);
             } catch (Exception e) {
-                // Log only the class and message; never the body.
-                log.warn("Notification channel {} failed for user {}: {}", channel.getClass().getSimpleName(), userId, e.toString());
+                // Never log the email body.
+                log.error("Notification channel {} failed for user {}", channel.getClass().getSimpleName(), userId, e);
             }
         }
     }

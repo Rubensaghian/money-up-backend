@@ -34,6 +34,8 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-mail'
 	implementation 'org.springframework.boot:spring-boot-starter-session-jdbc'
 	runtimeOnly 'org.postgresql:postgresql'
+	// core SDK + logback appender only: no web integration, so it never sees requests
+	implementation 'io.sentry:sentry-logback:8.65.1'
 }
 
 tasks.named('test') {

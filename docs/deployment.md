@@ -78,3 +78,92 @@ Remaining manual steps:
 - App: redeploy the previous image/commit. The new columns and tables are additive and safe to leave.
 - Sessions: removing the sessions branch config falls back to in-memory sessions; users log in again.
 - Do not change `TOKEN_ENCRYPTION_*` when rolling back.
+
+## 7. Runbook: errors, backups, restore
+
+### Error monitoring (Sentry)
+
+Off unless `SENTRY_DSN` is set. When set, every `ERROR` log is sent to Sentry: unhandled
+500s, Plaid 502s, webhook 502/503s and background job failures. New code gets the same by
+using `log.error("constant text {}", value, exception)`.
+
+**Sent:** exception class names, stack frames, logger name, level, time, and for `com.moneyup`
+loggers the unfilled message template. **Not sent:** exception messages, log arguments, request
+bodies, cookies, headers, usernames or tokens (`ErrorMonitoringConfig`, with a test). So never
+build a log message by string concatenation. For the details of an error, find the same time in
+the Render logs.
+
+Setup (once):
+1. Create a Sentry account and a Java project, and copy its DSN.
+2. Render > service > Environment: set `SENTRY_DSN`, then redeploy.
+3. Sentry > Alerts: email on every new issue, and on a spike in event count.
+4. Sentry > project Security & Privacy: keep data scrubbing on and turn on "Prevent Storing of IP Addresses".
+5. Render > notifications: turn on failure emails. Startup failures happen before Sentry starts.
+
+Not covered: the service being down or hanging (nothing is logged), and 500s that Spring only
+logs as a warning (for example a response that cannot be serialized).
+
+### When something breaks
+
+1. Sentry issue (or user report): note the logger, exception type and time.
+2. Render > Logs at that time for the full message. Render > Events for a recent deploy.
+3. Started with a deploy: roll back (section 6).
+4. `Plaid ...`, `Sync ...` or webhook errors: check Plaid's status page and dashboard logs.
+5. Database errors: check Supabase status, project not paused, connection limit and disk usage.
+6. `Password reset email failed` or `Notification channel ...`: check the Gmail app password.
+
+### Database backups
+
+Check these in the Supabase dashboard before real users sign up. None of it can be checked from this repo.
+
+- [ ] Plan is Pro or higher. **Free projects get no daily backups.**
+- [ ] Database > Backups lists a backup from the last 24 hours.
+- [ ] Decide on Point-in-Time Recovery (paid add-on). Without it, a restore can lose up to a day of data. With it, worst case is about 2 minutes, and it replaces daily backups.
+- [ ] `TOKEN_ENCRYPTION_SECRET` and `TOKEN_ENCRYPTION_SALT` are saved in a password manager. They are not in any database backup.
+
+Daily backup retention: Pro 7 days, Team 14, Enterprise up to 30. Deleting the project also
+deletes its backups, so keep an occasional off-site dump (required on the Free plan). It needs
+the Supabase CLI and Docker:
+
+```bash
+supabase db dump --remote="$DB_URL" -f roles.sql --role-only
+supabase db dump --remote="$DB_URL" -f schema.sql
+supabase db dump --remote="$DB_URL" -f data.sql --use-copy --data-only -x "storage.buckets_vectors" -x "storage.vector_indexes"
+```
+
+`DB_URL` is the Postgres connection string from the dashboard's Connect button (not the JDBC
+`SUPABASE_URL`). The files hold users' bank data: encrypt them and never commit them. Check that
+`schema.sql` and `data.sql` contain the `app` schema.
+
+### Restore
+
+Stop the Render service first (Suspend), so nothing writes during the restore.
+
+- **From a Supabase backup:** Database > Backups, pick the last one before the incident, confirm.
+  The project is unavailable while it restores, and everything written after that point is lost.
+  To keep the current data, restore to a new project instead and point `SUPABASE_URL` at it.
+- **From a dump, into a new empty project:**
+
+  ```bash
+  psql --single-transaction --variable ON_ERROR_STOP=1 \
+    --file roles.sql --file schema.sql \
+    --command 'SET session_replication_role = replica' \
+    --file data.sql --dbname "$NEW_DB_URL"
+  ```
+
+  Then point `SUPABASE_URL` at the new project.
+
+Daily backups do not keep custom role passwords: reset them if the app connects with a custom role.
+
+After either restore:
+1. In the SQL editor run `delete from app.spring_session;` (everyone logs in again; no revived sessions).
+2. Resume the service with the same `TOKEN_ENCRYPTION_*` values.
+3. In the Render shell run `java -Dserver.port=0 -jar /app.jar --moneyup.sync-all=true` to catch up bank data.
+4. Run the first-run checklist (section 5). Tell users that changes after the restore point
+   (signups, password changes, budgets, deletions) must be redone, and delete again any account
+   that was deleted after that point.
+
+Practise a restore into a throwaway project once before launch.
+
+Sources: [Supabase backups](https://supabase.com/docs/guides/platform/backups),
+[backup and restore with the CLI](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore).

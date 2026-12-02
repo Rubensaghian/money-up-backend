@@ -59,7 +59,7 @@ public class TransactionController {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
             }
         } catch (IOException exception) {
-            log.warn("Could not retrieve the Plaid webhook verification key", exception);
+            log.error("Could not retrieve the Plaid webhook verification key", exception);
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         }
 
@@ -87,7 +87,7 @@ public class TransactionController {
                 transactionSyncService.syncTransactions(connection);
                 plaidService.refreshAccountsAfterSync(connection.getId()); // @Async: replies to Plaid without waiting
             } catch (IOException exception) {
-                log.warn("Could not sync transactions for a verified Plaid webhook", exception);
+                log.error("Could not sync transactions for a verified Plaid webhook", exception);
                 return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
             }
         }
