@@ -58,7 +58,7 @@ Remaining manual steps:
 
 ### Releasing
 
-Render deploys backend `main` only after its CI checks pass (`autoDeployTrigger: checksPass` in `render.yaml`). A frontend merge alone does not deploy. To ship a new frontend:
+Render deploys backend `main` only after its CI checks pass (`autoDeployTrigger: checksPass` in `render.yaml`). A frontend merge does not change what ships. It also stops triggering deploys once the Render deploy hook job is removed from the frontend repo's CI; until then, a frontend merge still redeploys the backend and skips this gate. To ship a new frontend:
 
 1. Get the commit: `git ls-remote https://github.com/Rubensaghian/MoneyUp.git refs/heads/main`.
 2. Confirm the frontend CI passed on that commit.
@@ -69,7 +69,7 @@ Do not use a Render deploy hook: it deploys without waiting for CI.
 
 **Never set a `FRONTEND_REF` (or `FRONTEND_REPO`) env var in Render.** Render passes env vars to Docker as build args, so it would silently override the pin.
 
-**Tests:** the image build skips them (`-x test`). The gate is CI (`./gradlew test bootJar`, required on PRs and run again on `main`), so running them in the image would only repeat it. A manual deploy in the Render dashboard skips the gate, so check CI first. CI does not build the Docker image or the frontend, so a bad `FRONTEND_REF` shows up only as a failed Render build.
+**Tests:** the image build skips them (`-x test`). The gate is CI (the Gradle test tasks and `bootJar` in `.github/workflows/ci.yml`, required on PRs and run again on `main`), so running them in the image would only repeat it. A manual deploy in the Render dashboard skips the gate, so check CI first. CI does not build the Docker image or the frontend, so a bad `FRONTEND_REF` shows up only as a failed Render build.
 
 ## 4. Rollout
 
