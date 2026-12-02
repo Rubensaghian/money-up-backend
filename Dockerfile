@@ -3,8 +3,9 @@
 FROM node:24-alpine AS frontend
 RUN apk add --no-cache git
 ARG FRONTEND_REPO=https://github.com/Rubensaghian/MoneyUp.git
-# The frontend version that ships. Bump with a full 40-char SHA; see docs/deployment.md.
-ARG FRONTEND_REF=42eb6a3a281729e0db2869a7b37bbc595b5d3a38
+ARG FRONTEND_REF=main
+# Changes whenever frontend main moves, so Docker never reuses a stale fetch layer.
+ADD https://api.github.com/repos/Rubensaghian/MoneyUp/git/refs/heads/main /tmp/frontend-ref
 # fetch, not clone --branch: clone cannot take a commit SHA
 RUN git init -q /app && git -C /app fetch --depth 1 "$FRONTEND_REPO" "$FRONTEND_REF" && git -C /app checkout -q FETCH_HEAD
 WORKDIR /app
