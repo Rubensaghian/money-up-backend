@@ -30,11 +30,11 @@ Locally these come from `backend/.env` (untracked, via `spring.config.import`).
 ## 3. Hosting: one Render web service (implemented)
 
 **One Render web service, one domain.** The `Dockerfile` (repo root) is a three-stage build:
-1. Node stage: `git clone` the frontend repo, `npm ci && npm run build`.
+1. Node stage: fetch the pinned frontend commit, `npm ci && npm run build`.
 2. JDK 26 stage (`eclipse-temurin:26-jdk`, tag verified to exist): copies the frontend `dist/` into `src/main/resources/static/` and runs `./gradlew bootJar`.
 3. `eclipse-temurin:26-jre` runtime; listens on Render's `PORT`.
 
-The frontend is a separate repo, so the build clones it. Build args: `FRONTEND_REPO` (default `https://github.com/Rubensaghian/MoneyUp.git`) and `FRONTEND_REF` (branch or tag, default `main`). The repo must be public, or the URL needs a token. In Render, set them under the service's Docker build args if you need a different ref. Local check: `docker build -t moneyup .`.
+The frontend is a separate repo, so the build fetches it. Build args: `FRONTEND_REPO` (default `https://github.com/Rubensaghian/MoneyUp.git`) and `FRONTEND_REF` (pinned to a full commit SHA in the `Dockerfile`). The repo must be public, or the URL needs a token. Local check: `docker build -t moneyup .`; to try another frontend version locally, add `--build-arg FRONTEND_REF=<full SHA, branch or tag>`.
 
 - SPA fallback: `SpaRoutes` forwards the client routes (`/login`, `/signup`, `/accounts`, `/budget`, `/cashflow`, `/settings`, `/transactions`) to `index.html`. The list is explicit so `/api`, `/generate_link_token`, `/swap_public_token` and `/assets` are never hijacked. **Adding a route to `App.tsx` means adding it to `SpaRoutes`.**
 - Security: `SecurityConfig` permits GET on those routes, `/index.html`, `/favicon.ico`, `/assets/**` and root-level `.svg`/`.png`. Everything else, including `/api/**`, is unchanged. `StaticAndSpaAccessTests` covers both.
@@ -55,6 +55,21 @@ Remaining manual steps:
 2. Create the Render account, connect the backend repo, create the Blueprint from `render.yaml`, and fill the `sync:false` env vars.
 3. Plaid dashboard: register the service URL and set `PLAID_WEBHOOK` to `https://<domain>/api/plaid/webhook` (and the allowed redirect/domain for production).
 4. Optional custom domain in Render (DNS CNAME); update `PLAID_WEBHOOK` to match.
+
+### Releasing
+
+Render deploys backend `main` only after its CI checks pass (`autoDeployTrigger: checksPass` in `render.yaml`). A frontend merge alone does not deploy. To ship a new frontend:
+
+1. Get the commit: `git ls-remote https://github.com/Rubensaghian/MoneyUp.git refs/heads/main`.
+2. Confirm the frontend CI passed on that commit.
+3. In a backend PR, set `ARG FRONTEND_REF=` in the `Dockerfile` to the full 40-character SHA (short SHAs fail).
+4. Merge once CI is green. Render deploys when the checks on `main` pass.
+
+Do not use a Render deploy hook: it deploys without waiting for CI.
+
+**Never set a `FRONTEND_REF` (or `FRONTEND_REPO`) env var in Render.** Render passes env vars to Docker as build args, so it would silently override the pin.
+
+**Tests:** the image build skips them (`-x test`). The gate is CI (`./gradlew test bootJar`, required on PRs and run again on `main`), so running them in the image would only repeat it. A manual deploy in the Render dashboard skips the gate, so check CI first. CI does not build the Docker image or the frontend, so a bad `FRONTEND_REF` shows up only as a failed Render build.
 
 ## 4. Rollout
 
