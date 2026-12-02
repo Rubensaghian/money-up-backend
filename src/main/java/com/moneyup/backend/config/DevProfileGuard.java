@@ -44,5 +44,9 @@ public class DevProfileGuard implements BeanFactoryPostProcessor, EnvironmentAwa
         if (!"SANDBOX".equals(binder.bind("plaid.environment", String.class).orElse(""))) {
             throw new IllegalStateException("The dev profile only uses the Plaid sandbox");
         }
+        if (!environment.getProperty("SENTRY_DSN", "").isBlank()
+                || !binder.bind("moneyup.sentry.dsn", String.class).orElse("").isBlank()) {
+            throw new IllegalStateException("The dev profile does not report to Sentry: unset SENTRY_DSN");
+        }
     }
 }

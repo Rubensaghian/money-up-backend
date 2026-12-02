@@ -35,6 +35,7 @@ class DevProfileGuardTests {
         assertEquals("app", environment.getProperty("spring.flyway.schemas"));
         assertEquals("true", environment.getProperty("spring.flyway.enabled"));
         assertNull(environment.getProperty("spring.config.import"));
+        assertEquals("", environment.getProperty("moneyup.sentry.dsn"));
         assertDoesNotThrow(() -> DevProfileGuard.check(environment));
     }
 
@@ -46,7 +47,9 @@ class DevProfileGuardTests {
             "spring.datasource.url, jdbc:postgresql://localhost/postgres?host=db.example.com",
             "spring.datasource.hikari.jdbc-url, jdbc:postgresql://db.example.com/postgres",
             "spring.flyway.url, jdbc:postgresql://db.example.com/postgres",
-            "plaid.environment, PRODUCTION"
+            "plaid.environment, PRODUCTION",
+            "SENTRY_DSN, https://key@sentry.example.com/1",
+            "moneyup.sentry.dsn, https://key@sentry.example.com/1"
     })
     void refusesRealServices(String key, String value) {
         MockEnvironment environment = local().withProperty(key, value);
