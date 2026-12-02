@@ -24,7 +24,7 @@ fails startup.
    (every row below should show that user), or the migrations fail:
    `select tablename, tableowner, current_user from pg_tables where schemaname = 'app';`
 3. Use a direct or session-mode connection (port 5432), not the transaction pooler (6543).
-4. Check that the service has `SPRING_PROFILES_ACTIVE=prod`, then deploy. The log should show a baseline at version 0 and then versions 1 to 5.
+4. Check that the service has `SPRING_PROFILES_ACTIVE=prod`, then deploy. The log should show a baseline at version 0 and then versions 1 to 6.
 5. Confirm: `select version, success from app.flyway_schema_history order by installed_rank;`
 
 `V3` gives a default budget only to users who do not have one.
@@ -56,7 +56,7 @@ fails startup.
 | `PLAID_CLIENT_ID`, `PLAID_SECRET` | |
 | `PLAID_ENV` | defaults to `SANDBOX`; set `PRODUCTION` for real banks |
 | `PLAID_WEBHOOK` | public HTTPS URL of `/api/plaid/webhook` |
-| `TOKEN_ENCRYPTION_SECRET`, `TOKEN_ENCRYPTION_SALT` | **back up**; losing them makes every stored Plaid token unreadable |
+| `TOKEN_ENCRYPTION_SECRET`, `TOKEN_ENCRYPTION_SALT` | **back up**; losing them makes every stored Plaid token and TOTP secret unreadable (MFA users cannot log in with their app) |
 | `NOTIFICATION_EMAIL`, `NOTIFICATION_PASS` | Gmail address and an app password (needs 2FA) |
 | `SESSION_COOKIE_SECURE` | sessions branch; the prod profile already forces `true` |
 | `CORS_ALLOWED_ORIGIN` | only if frontend and API are on different origins (they should not be) |
@@ -104,14 +104,28 @@ Remaining manual steps:
 - [ ] App starts (schema validates)
 - [ ] Sign up, log in, restart the service, still logged in
 - [ ] Wrong password 11 times in a minute returns 429
+- [ ] Turn on two-step verification on Profile with a real authenticator app, log out, log in with a code
+- [ ] "Connect bank" is refused before two-step verification is on
+- [ ] Then submit the MFA attestation in the Plaid dashboard (due 2027-06-02)
 - [ ] Link a bank, transactions appear
 - [ ] Plaid webhook arrives (watch logs for verification failures)
 - [ ] Set a low budget and threshold, add a transaction, receive the alert email (check spam)
 - [ ] Settings page saves frequency and threshold
 - [ ] Errors do not show stack traces
 
+## Lost authenticator
+
+A user logs in with a recovery code, then turns two-step verification off and on again. Password reset does
+**not** remove it. With no recovery codes left, an operator must first verify who is asking, then run:
+
+```sql
+delete from app.mfa_recovery_code where user_id = (select id from app."user" where username = '<name>');
+delete from app.user_mfa where user_id = (select id from app."user" where username = '<name>');
+```
+
 ## 6. Rollback
 
 - App: redeploy the previous image/commit. The new columns and tables are additive and safe to leave.
 - Sessions: removing the sessions branch config falls back to in-memory sessions; users log in again.
 - Do not change `TOKEN_ENCRYPTION_*` when rolling back.
+- Rolling back to an image without MFA silently makes every login password-only again.
