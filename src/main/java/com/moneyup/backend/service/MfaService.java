@@ -119,7 +119,7 @@ public class MfaService {
         UserMfa pending = settings.findById(user.getId()).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.CONFLICT, "Start the setup again."));
         if (pending.getEnabledAt() != null) throw alreadyEnabled();
-        long step = Totp.matchingStep(key(pending), normalize(code), now()).orElseThrow(this::wrongCode);
+        long step = Totp.matchingStep(key(pending), normalize(code), now()).orElseThrow(() -> wrongCode(user.getId()));
         if (settings.enable(user.getId(), pending.getSecretEncrypted(), Instant.now(clock), step) != 1) {
             throw alreadyEnabled();
         }
@@ -160,10 +160,10 @@ public class MfaService {
         String value = normalize(code);
         if (value.matches("[0-9]{6}")) {
             var step = Totp.matchingStep(key(mfa), value, now());
-            if (step.isEmpty() || settings.useStep(mfa.getUserId(), step.getAsLong()) != 1) throw wrongCode();
+            if (step.isEmpty() || settings.useStep(mfa.getUserId(), step.getAsLong()) != 1) throw wrongCode(mfa.getUserId());
         } else {
             // looked up by SHA-256, so lookup timing reveals nothing usable about an 80-bit code
-            if (recoveryCodes.consume(mfa.getUserId(), hash(value)) != 1) throw wrongCode();
+            if (recoveryCodes.consume(mfa.getUserId(), hash(value)) != 1) throw wrongCode(mfa.getUserId());
             log.info("MFA recovery code used by user {}", mfa.getUserId());
         }
     }
@@ -218,7 +218,8 @@ public class MfaService {
     }
 
     // 400, not 401: the frontend treats 401 as "session gone".
-    private ResponseStatusException wrongCode() {
+    private ResponseStatusException wrongCode(UUID userId) {
+        log.warn("MFA wrong or reused code for user {}", userId);
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, "That code is incorrect or was already used.");
     }
 

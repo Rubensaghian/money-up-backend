@@ -128,17 +128,22 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         return allow("confirm-user:" + userKey(principal)) & allowed;
     }
 
-    // The slot is taken before the code is checked (parallel guesses stay bounded) and given back on success.
+    // The slot is taken before the code is checked (parallel guesses stay bounded) and given back unless it failed.
     private void limitCode(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String user = codeUser(request); // read first: a successful login removes the pending state
         String key = user == null ? null : "mfa-user:" + user; // no user means the request is rejected anyway
-        if (!allow("mfa-ip:" + request.getRemoteAddr()) || (key != null && !allow(key, CODE_LIMIT, CODE_WINDOW_MS))) {
+        if (!allow("mfa-ip:" + request.getRemoteAddr())) {
+            tooManyAttempts(response, WINDOW_MS);
+            return;
+        }
+        if (key != null && !allow(key, CODE_LIMIT, CODE_WINDOW_MS)) {
             tooManyAttempts(response, CODE_WINDOW_MS);
             return;
         }
         chain.doFilter(request, response);
-        if (key != null && response.getStatus() < 400) {
+        // 401 is a stale pending login: no code was checked, and counting it would let one lock the owner out.
+        if (key != null && (response.getStatus() < 400 || response.getStatus() == 401)) {
             Deque<Long> times = hits.get(key);
             if (times != null) {
                 synchronized (times) { times.pollLast(); }

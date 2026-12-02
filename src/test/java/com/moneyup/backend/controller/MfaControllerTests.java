@@ -212,9 +212,23 @@ class MfaControllerTests {
     }
 
     @Test
+    void aStalePendingLoginCannotLockTheOwnerOut() throws Exception {
+        enroll();
+        MockHttpSession stale = session();
+        passwordLogin(stale, "alice");
+        alice.setPasswordHash(passwordEncoder.encode(PASSWORD)); // as a reset does: new hash, pending login void
+        for (int i = 0; i <= 5; i++) {
+            assertEquals(401, status(submitCode(stale, wrongCode(), "6.6.6." + i)));
+        }
+        assertEquals(200, status(login(code())));
+    }
+
+    @Test
     void codeAttemptsAreLimitedPerIp() throws Exception {
         for (int i = 0; i < 10; i++) assertEquals(401, status(submitCode(session(), "000000", "3.3.3.3")));
-        assertEquals(429, status(submitCode(session(), "000000", "3.3.3.3")));
+        MvcResult limited = submitCode(session(), "000000", "3.3.3.3");
+        assertEquals(429, status(limited));
+        assertEquals("60", limited.getResponse().getHeader("Retry-After"));
     }
 
     // ---- password reset ----
