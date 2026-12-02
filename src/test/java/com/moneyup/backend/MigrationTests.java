@@ -6,12 +6,10 @@ import com.moneyup.backend.service.ProfileService;
 import com.moneyup.backend.service.Totp;
 import com.moneyup.backend.service.UserService;
 import org.flywaydb.core.Flyway;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
@@ -27,34 +25,8 @@ import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// ./gradlew migrationTest. DROPS schema app, so only a localhost database is accepted.
 // Context startup is itself the check that Flyway runs and ddl-auto=validate passes on an empty database.
-@Tag("migration")
-@SpringBootTest
-class MigrationTests {
-
-	@DynamicPropertySource
-	static void properties(DynamicPropertyRegistry registry) {
-		String url = System.getenv("MIGRATION_TEST_DB_URL");
-		if (url == null || !url.matches("jdbc:postgresql://(localhost|127\\.0\\.0\\.1)(:\\d+)?/.*")) {
-			throw new IllegalStateException("Set MIGRATION_TEST_DB_URL to a throwaway localhost Postgres JDBC URL");
-		}
-		reset(new JdbcTemplate(new DriverManagerDataSource(url)));
-		// These outrank any local .env, so no real service is configured.
-		registry.add("spring.datasource.url", () -> url);
-		registry.add("spring.flyway.enabled", () -> "true");
-		registry.add("plaid.client-id", () -> "test");
-		registry.add("plaid.secret", () -> "test");
-		registry.add("plaid.environment", () -> "SANDBOX");
-		registry.add("plaid.webhook", () -> "http://localhost/webhook");
-		registry.add("moneyup.token-encryption.secret", () -> "test");
-		registry.add("moneyup.token-encryption.salt", () -> "0123456789abcdef");
-		registry.add("spring.mail.host", () -> "localhost");
-		registry.add("spring.mail.username", () -> "test");
-		registry.add("NOTIFICATION_EMAIL", () -> "test@example.com");
-		registry.add("spring.mail.password", () -> "test");
-		registry.add("moneyup.sync-all", () -> "false");
-	}
+class MigrationTests extends PostgresTest {
 
 	@Autowired Flyway flyway;
 	@Autowired JdbcTemplate jdbc;

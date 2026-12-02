@@ -36,13 +36,8 @@ fails startup.
 - If two branches take the same number, renumber the one that merges second.
 - Keep changes additive so the previous app version still works. Drop columns in a later release.
 - Update `db/schemas` (reference only, never executed) and the entities.
-- Test on a throwaway database (it drops schema `app`; CI runs the same task):
-
-```bash
-docker run -d --rm --name mu-migration -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:17
-MIGRATION_TEST_DB_URL='jdbc:postgresql://localhost:55432/postgres?user=postgres&password=postgres' ./gradlew migrationTest
-docker stop mu-migration
-```
+- Test with Docker running: `./gradlew dbTest` (CI runs the same task). It starts a throwaway Postgres
+  with Testcontainers, runs the migration and repository tests, and removes the container.
 
 ### Rolling back
 

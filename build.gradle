@@ -36,18 +36,21 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	runtimeOnly 'org.postgresql:postgresql'
+	testImplementation 'org.testcontainers:testcontainers-postgresql'
 }
 
 tasks.named('test') {
-	useJUnitPlatform { excludeTags 'migration' }
+	useJUnitPlatform { excludeTags 'db' }
 }
 
-// Needs a throwaway local Postgres (it drops schema app); see docs/deployment.md.
-tasks.register('migrationTest', Test) {
+// Real-Postgres tests (Testcontainers, needs Docker); kept out of `test` so that runs anywhere.
+tasks.register('dbTest', Test) {
 	group = 'verification'
-	description = 'Tests the Flyway migrations against the Postgres at MIGRATION_TEST_DB_URL.'
+	description = 'Runs the tests tagged db against a throwaway Postgres container.'
 	testClassesDirs = sourceSets.test.output.classesDirs
 	classpath = sourceSets.test.runtimeClasspath
-	useJUnitPlatform { includeTags 'migration' }
+	useJUnitPlatform { includeTags 'db' }
+	// A developer's exported SPRING_* variables must not reconfigure the test app.
+	environment.keySet().removeIf { it.startsWith('SPRING_') }
 	outputs.upToDateWhen { false }
 }
