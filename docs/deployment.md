@@ -39,7 +39,7 @@ The frontend is a separate repo, so the build clones it. Build args: `FRONTEND_R
 - SPA fallback: `SpaRoutes` forwards the client routes (`/login`, `/signup`, `/accounts`, `/budget`, `/cashflow`, `/settings`, `/transactions`) to `index.html`. The list is explicit so `/api`, `/generate_link_token`, `/swap_public_token` and `/assets` are never hijacked. **Adding a route to `App.tsx` means adding it to `SpaRoutes`.**
 - Security: `SecurityConfig` permits GET on those routes, `/index.html`, `/favicon.ico`, `/assets/**` and root-level `.svg`/`.png`. Everything else, including `/api/**`, is unchanged. `StaticAndSpaAccessTests` covers both.
 - The Plaid link calls are **not** under `/api` (`POST /generate_link_token`, `POST /swap_public_token`); Spring serves them directly, same host.
-- `render.yaml` is the Blueprint: env var names only, secrets are `sync:false`. It has no `healthCheckPath` because there is no public health endpoint.
+- `render.yaml` is the Blueprint: env var names only, secrets are `sync:false`. Its `healthCheckPath` is `/actuator/health`: public, GET only, answers `{"status":"UP"}` (200) or `{"status":"DOWN"}` (503) and checks only the database, not SMTP or Plaid. A database outage therefore fails the check: Render stops routing to the instance and then restarts it.
 
 Why same-domain:
 - Cookie auth: no CORS, no cross-site cookie settings (CORS currently allows no credentials).
@@ -75,6 +75,18 @@ Remaining manual steps:
 
 ## 6. Rollback
 
-- App: redeploy the previous image/commit. The new columns and tables are additive and safe to leave.
-- Sessions: removing the sessions branch config falls back to in-memory sessions; users log in again.
+1. In the Render Dashboard, open the service's **Deploys** page, click **Rollback** on the last good deploy and confirm. This reuses that deploy's build artifact, environment variables and health check path. Only deploys whose artifact Render still keeps can be chosen.
+2. A dashboard rollback turns **auto-deploy off**. After merging the fix (or a `git revert`), turn it back on under **Settings**.
+3. Check that `GET /actuator/health` returns `{"status":"UP"}`, then log in and load transactions.
+
+If the artifact is gone, revert the bad commit on `main` and deploy that. This rebuilds the image, which clones the **current** frontend (`FRONTEND_REF`, default `main`), not the one that shipped with the old backend.
+
+Migration compatibility: rolling back the app does **not** undo database changes.
+
+- Added tables and nullable or defaulted columns are safe to leave. Dropped, renamed or retyped columns can fail startup (`ddl-auto=validate`) or queries, and a new `NOT NULL` column without a default breaks old inserts. Remove or rename only in a later release, once no rollback target uses the old shape.
+- Flyway is being adopted on a separate branch. Once it is in, an older build still leaves newer migrations applied: check that it starts against that schema, and fix schema problems with a new forward migration rather than editing applied ones.
+
+Also:
+
+- Sessions are stored in the database (`app.spring_session*`); leave those tables in place.
 - Do not change `TOKEN_ENCRYPTION_*` when rolling back.

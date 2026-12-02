@@ -92,6 +92,8 @@ public class SecurityConfig {
                                 .permitAll()
                                 .requestMatchers(HttpMethod.POST, "/api/plaid/webhook")
                                 .permitAll()
+                                .requestMatchers(HttpMethod.GET, "/actuator/health")
+                                .permitAll()
                                 .requestMatchers(HttpMethod.GET, SpaRoutes.PATHS)
                                 .permitAll()
                                 .requestMatchers(HttpMethod.GET, "/index.html", "/favicon.ico", "/assets/**", "/*.svg", "/*.png")
