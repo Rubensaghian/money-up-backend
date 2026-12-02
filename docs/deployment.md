@@ -23,6 +23,7 @@ statement rolls back the whole file (run the first statement alone to find it).
 | `NOTIFICATION_EMAIL`, `NOTIFICATION_PASS` | Gmail address and an app password (needs 2FA) |
 | `SESSION_COOKIE_SECURE` | sessions branch; the prod profile already forces `true` |
 | `CORS_ALLOWED_ORIGIN` | only if frontend and API are on different origins (they should not be) |
+| `SENTRY_DSN` | error monitoring (section 7); blank = off |
 | `RUN_DB_TESTS` | optional, runs the DB smoke test; leave unset in CI |
 
 Locally these come from `backend/.env` (untracked, via `spring.config.import`).
@@ -125,7 +126,10 @@ Daily backup retention: Pro 7 days, Team 14, Enterprise up to 30. Deleting the p
 deletes its backups, so keep an occasional off-site dump (required on the Free plan). It needs
 the Supabase CLI and Docker:
 
+Write dumps **outside the repository**, and run the restore commands from the same folder.
+
 ```bash
+mkdir -p -m 700 ~/moneyup-backups && cd ~/moneyup-backups
 supabase db dump --remote="$DB_URL" -f roles.sql --role-only
 supabase db dump --remote="$DB_URL" -f schema.sql
 supabase db dump --remote="$DB_URL" -f data.sql --use-copy --data-only -x "storage.buckets_vectors" -x "storage.vector_indexes"
@@ -158,10 +162,16 @@ Daily backups do not keep custom role passwords: reset them if the app connects 
 After either restore:
 1. In the SQL editor run `delete from app.spring_session;` (everyone logs in again; no revived sessions).
 2. Resume the service with the same `TOKEN_ENCRYPTION_*` values.
-3. In the Render shell run `java -Dserver.port=0 -jar /app.jar --moneyup.sync-all=true` to catch up bank data.
+3. Catch up bank data in the Render shell (flags as in [architecture.md](architecture.md#manual-sync-operator-only);
+   pool of 2 because the Supabase session pooler allows only 15 clients):
+   `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=2 java -jar /app.jar --moneyup.sync-all=true --spring.main.web-application-type=none`
 4. Run the first-run checklist (section 5). Tell users that changes after the restore point
    (signups, password changes, budgets, deletions) must be redone, and delete again any account
    that was deleted after that point.
+
+**MFA** (added on a separate branch): a restore also brings back MFA recovery codes that were
+already used, and reverts MFA being turned on or off after the restore point. Ask affected users to
+generate new recovery codes and to check their MFA setting.
 
 Practise a restore into a throwaway project once before launch.
 

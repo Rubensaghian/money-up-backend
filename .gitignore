@@ -1,5 +1,10 @@
 HELP.md
 .env
+
+# database dumps (bank data)
+roles.sql
+schema.sql
+data.sql
 .gradle
 build/
 !gradle/wrapper/gradle-wrapper.jar
