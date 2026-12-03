@@ -111,6 +111,24 @@ class DatabaseTests extends PostgresTest {
 	}
 
 	@Test
+	void emailCaseDoesNotMatter() throws Exception {
+		User user = newUser();
+		SignupRequest again = new SignupRequest();
+		again.setUsername("x" + user.getUsername());
+		again.setEmail(user.getEmail().toUpperCase());
+		again.setPassword(PASSWORD);
+		assertThrows(ResponseStatusException.class, () -> userService.registerUser(again));
+
+		String mixed = "Mixed" + user.getUsername() + "@Example.COM";
+		profileService.update(user.getUsername(), user.getUsername(), mixed);
+		User stored = users.findById(user.getId()).orElseThrow();
+		assertEquals(mixed.toLowerCase(), stored.getEmail());
+
+		resetService.requestReset(mixed.toUpperCase());
+		emailedToken(stored); // sent to the stored address
+	}
+
+	@Test
 	void resetTokenWorksOnceAndLogsOutSessions() throws Exception {
 		User user = newUser();
 		logIn(sessions, user.getUsername());

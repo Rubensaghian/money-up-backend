@@ -6,10 +6,12 @@ import com.moneyup.backend.service.ProfileService;
 import com.moneyup.backend.service.Totp;
 import com.moneyup.backend.service.UserService;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
@@ -40,7 +42,7 @@ class MigrationTests extends PostgresTest {
 		reset(jdbc);
 		flyway.migrate();
 
-		assertEquals(List.of("0", "1", "2", "3", "4", "5", "6", "7"), jdbc.queryForList(
+		assertEquals(List.of("0", "1", "2", "3", "4", "5", "6", "7", "8"), jdbc.queryForList(
 				"select version from app.flyway_schema_history where type = 'SQL' order by installed_rank", String.class));
 	}
 
@@ -66,6 +68,22 @@ class MigrationTests extends PostgresTest {
 		assertEquals(fresh, schema());
 		assertEquals(applied.equals("5") || applied.equals("6") ? "b" : "a",
 				jdbc.queryForObject("select name from app.budget where is_default", String.class));
+	}
+
+	@Test
+	void emailsAreLowerCasedUnlessTwoAccountsWouldCollide() {
+		reset(jdbc);
+		Flyway.configure().configuration(flyway.getConfiguration()).target("7").load().migrate();
+		String insert = "insert into app.\"user\" (email, username, password_hash) values (?, ?, 'x')";
+		jdbc.update(insert, "Alice@X.com", "a");
+		jdbc.update(insert, "alice@x.com", "b");
+		assertThrows(FlywayException.class, flyway::migrate);
+
+		jdbc.update("delete from app.\"user\" where username = 'b'");
+		flyway.migrate();
+
+		assertEquals("alice@x.com", jdbc.queryForObject("select email from app.\"user\"", String.class));
+		assertThrows(DuplicateKeyException.class, () -> jdbc.update(insert, "ALICE@x.com", "c"));
 	}
 
 	// The atomic SQL behind MfaService, which mocked repositories cannot prove.

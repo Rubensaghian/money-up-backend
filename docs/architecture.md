@@ -12,6 +12,7 @@ Server-side session in an HttpOnly cookie. No JWT, no token in browser storage.
 | Login / signup / CSRF token / logout | `AuthController` (`/api/auth/login`, `/signup`, `/csrf`), logout at `/api/auth/logout` in `SecurityConfig` |
 | Current user | `GET /api/me` (`SessionController`), 401 when no session |
 | Session store | Spring Session JDBC, table `app.spring_session` (`db/migration/V1__spring_session.sql`) |
+| Email | Stored lower case, unique on `lower(email)` (`V8`) |
 | Session fixation | `ChangeSessionIdAuthenticationStrategy` on login and signup |
 | Two-step login (TOTP) | Login answers 202 `{"mfaRequired":true}` and holds only a 5-minute pending marker in the server session (no `SecurityContext`); `POST /api/auth/login/mfa` signs in. Manage at `/api/profile/mfa` (`MfaController`, `MfaService`, `Totp`) |
 | Bank linking | `/generate_link_token` and `/swap_public_token` answer 428 unless the user has MFA on |

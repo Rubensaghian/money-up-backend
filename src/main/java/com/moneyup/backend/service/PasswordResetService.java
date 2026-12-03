@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 
 @Service
@@ -57,7 +58,7 @@ public class PasswordResetService {
     /** Silent for unknown emails so the endpoint can't be used to discover accounts. */
     @Transactional
     public void requestReset(String email) {
-        users.findByEmail(email).ifPresent(user -> {
+        users.findByEmail(email.toLowerCase(Locale.ROOT)).ifPresent(user -> {
             byte[] raw = new byte[32];
             RANDOM.nextBytes(raw);
             tokens.deleteAllByUserId(user.getId()); // one live link per user; also stops old rows piling up

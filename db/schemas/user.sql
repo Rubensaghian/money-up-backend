@@ -29,3 +29,5 @@ create table app."user" (
                                     )
                                 )
 ) TABLESPACE pg_default;
+
+create unique index user_email_lower_key on app."user" (lower(email));

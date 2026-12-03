@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -46,6 +47,7 @@ public class ProfileService {
         if (!newUsername.equals(user.getUsername()) && users.existsByUsername(newUsername)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Username is already in use.");
         }
+        email = email.toLowerCase(Locale.ROOT);
         if (!email.equals(user.getEmail()) && users.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use.");
         }
