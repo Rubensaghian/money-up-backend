@@ -108,6 +108,13 @@ logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `no
 The rate limiter uses `getRemoteAddr()`, which is the real client IP only when the proxy is trusted
 by `server.forward-headers-strategy=native`. Behind a second proxy it would see that proxy's IP.
 
+## Bank connection status and reconnect
+
+`plaid_connection` holds `error_code` (login or account problem, from ITEM webhooks and `/accounts/get`),
+`transactions_synced_at` and `transactions_failed_at`. `GET /api/accounts` returns all three. A user fixes a broken
+login with Link update mode: `POST /api/connections/{id}/link_token`, then `POST /api/connections/{id}/reconnected`.
+No public token is exchanged.
+
 ## Stale balance refresh
 
 Accounts and balances refresh after a webhook sync. As a fallback, `PlaidService.refreshStaleAccounts` runs hourly

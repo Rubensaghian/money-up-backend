@@ -59,6 +59,17 @@ class PlaidServiceTests {
     }
 
     @Test
+    void anotherUsersConnectionCannotBeReconnected() {
+        PlaidConnection other = connection("item-other");
+        other.setUserId(UUID.randomUUID());
+        when(connections.findById(other.getId())).thenReturn(Optional.of(other));
+
+        assertThrows(ResponseStatusException.class, () -> service.createUpdateLinkToken("alice", other.getId()));
+        assertThrows(ResponseStatusException.class, () -> service.completeReconnect("alice", other.getId()));
+        verifyNoInteractions(api, snapshots, transactionSync);
+    }
+
+    @Test
     void staleRefreshAsksForDayOldConnectionsAndCarriesOnPastAFailure() {
         PlaidConnection first = connection("item-one");
         PlaidConnection second = connection("item-two");

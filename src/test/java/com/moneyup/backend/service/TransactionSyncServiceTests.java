@@ -26,8 +26,9 @@ class TransactionSyncServiceTests {
     private final AccountsRepository accounts = mock(AccountsRepository.class);
     private final TransactionSaveService save = mock(TransactionSaveService.class);
     private final AccountSnapshotService snapshots = mock(AccountSnapshotService.class);
+    private final PlaidConnectionRepository connections = mock(PlaidConnectionRepository.class);
     private final TransactionSyncService service = new TransactionSyncService(api,
-            mock(PlaidConnectionRepository.class), mock(TextEncryptor.class), mock(TransactionRepository.class),
+            connections, mock(TextEncryptor.class), mock(TransactionRepository.class),
             accounts, save, mock(BudgetAlertService.class), snapshots);
     private final PlaidConnection connection = new PlaidConnection();
     private final AccountsGetResponse snapshot = new AccountsGetResponse();
@@ -64,6 +65,7 @@ class TransactionSyncServiceTests {
 
         assertThrows(IOException.class, () -> service.syncTransactions(connection));
         verifyNoInteractions(save);
+        verify(connections).setTransactionsFailedAt(eq(connection.getId()), any());
     }
 
     @Test

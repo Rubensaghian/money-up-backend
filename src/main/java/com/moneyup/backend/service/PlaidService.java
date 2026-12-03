@@ -73,16 +73,7 @@ public class PlaidService {
     public String createLinkToken(String username) throws IOException {
         User user = getUser(username);
 
-        LinkTokenCreateRequestUser linkUser = new LinkTokenCreateRequestUser()
-                .clientUserId(user.getId().toString());
-
-        LinkTokenCreateRequest request = new LinkTokenCreateRequest()
-                .user(linkUser)
-                .clientName("MoneyUp")
-                .products(List.of(Products.TRANSACTIONS))
-                .countryCodes(List.of(CountryCode.US))
-                .language("en")
-                .webhook(webhookUrl);
+        LinkTokenCreateRequest request = linkTokenRequest(user).products(List.of(Products.TRANSACTIONS));
 
         Response<LinkTokenCreateResponse> response =
                 plaidClient.linkTokenCreate(request).execute();
@@ -93,6 +84,54 @@ public class PlaidService {
             throw new IOException("Plaid Token Creation failed with status: " + response.code());
         }
         return body.getLinkToken();
+    }
+
+    /** Link "update mode": the user logs in to the same item again, so there are no products and no token exchange. */
+    public String createUpdateLinkToken(String username, UUID connectionId) throws IOException {
+        User user = getUser(username);
+        PlaidConnection connection = ownedConnection(user, connectionId);
+
+        Response<LinkTokenCreateResponse> response = plaidClient.linkTokenCreate(linkTokenRequest(user)
+                .accessToken(tokenEncryptor.decrypt(connection.getAccessTokenEncrypted()))).execute();
+        LinkTokenCreateResponse body = response.body();
+        if (!response.isSuccessful() || body == null) {
+            throw new IOException("Plaid Token Creation failed with status: " + response.code());
+        }
+        return body.getLinkToken();
+    }
+
+    public ConnectionSetupResponse completeReconnect(String username, UUID connectionId) throws IOException {
+        User user = getUser(username);
+        PlaidConnection connection = ownedConnection(user, connectionId);
+
+        // Ask Plaid rather than trusting the browser that the login is fixed.
+        Item item = refreshAccounts(connection, user).getItem();
+        if (item == null || item.getError() == null) {
+            plaidConnectionRepository.setErrorCode(connectionId, null);
+        }
+        boolean synced = true;
+        try {
+            transactionSyncService.syncTransactions(connection);
+        } catch (IOException exception) {
+            logger.error("Could not sync transactions after reconnecting {}", connectionId, exception);
+            synced = false;
+        }
+        return new ConnectionSetupResponse(connectionId, synced);
+    }
+
+    private PlaidConnection ownedConnection(User user, UUID connectionId) {
+        return plaidConnectionRepository.findById(connectionId)
+                .filter(connection -> connection.getUserId().equals(user.getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Bank connection not found."));
+    }
+
+    private LinkTokenCreateRequest linkTokenRequest(User user) {
+        return new LinkTokenCreateRequest()
+                .user(new LinkTokenCreateRequestUser().clientUserId(user.getId().toString()))
+                .clientName("MoneyUp")
+                .countryCodes(List.of(CountryCode.US))
+                .language("en")
+                .webhook(webhookUrl);
     }
 
     public ConnectionSetupResponse swapPublicToken(String publicToken, String username) throws IOException {
@@ -161,6 +200,7 @@ public class PlaidService {
         return connections.stream()
                 .map(connection -> new PlaidConnectionResponse(
                         connection.getId(), connection.getInstitutionName(), connection.getAccountsLastFetchedAt(),
+                        connection.getErrorCode(), connection.getTransactionsSyncedAt(), connection.getTransactionsFailedAt(),
                         accountsByConnection.getOrDefault(connection.getId(), List.of())))
                 .sorted(Comparator.comparing(
                         (PlaidConnectionResponse connection) -> connection.institutionName() == null ? "" : connection.institutionName(),
@@ -168,16 +208,19 @@ public class PlaidService {
                 .toList();
     }
 
-    public void refreshAccounts(PlaidConnection connection, User user) throws IOException {
+    public AccountsGetResponse refreshAccounts(PlaidConnection connection, User user) throws IOException {
         AccountsGetRequest request = new AccountsGetRequest()
                 .accessToken(tokenEncryptor.decrypt(connection.getAccessTokenEncrypted()));
         Response<AccountsGetResponse> response = plaidClient.accountsGet(request).execute();
         AccountsGetResponse body = response.body();
         if (!response.isSuccessful() || body == null) {
+            String code = PlaidErrors.code(response);
+            plaidConnectionRepository.setErrorCode(connection.getId(), code != null ? code : "ACCOUNTS_REFRESH_FAILED");
             throw new IOException("Plaid account request failed with status: " + response.code());
         }
         fillInstitutionName(connection, body);
         accountSnapshotService.saveSnapshot(connection.getId(), user.getId(), body);
+        return body;
     }
 
     private void fillInstitutionName(PlaidConnection connection, AccountsGetResponse snapshot) {

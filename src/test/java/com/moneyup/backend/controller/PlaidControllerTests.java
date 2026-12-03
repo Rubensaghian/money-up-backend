@@ -75,7 +75,7 @@ class PlaidControllerTests {
         AccountResponse account = new AccountResponse(UUID.randomUUID(), "Checking", null, "1234", "depository", "checking",
                 new BigDecimal("123.45"), null, "USD");
         PlaidConnectionResponse connection = new PlaidConnectionResponse(UUID.randomUUID(), "Demo bank",
-                Instant.parse("2026-01-01T00:00:00Z"), List.of(account));
+                Instant.parse("2026-01-01T00:00:00Z"), null, null, null, List.of(account));
         when(service.getAccounts("alice")).thenReturn(List.of(connection));
 
         mvc.perform(get("/api/accounts").session(authenticatedSession()))

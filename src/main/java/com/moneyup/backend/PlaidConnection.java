@@ -50,4 +50,20 @@ public class PlaidConnection {
     @Getter
     @Setter
     private String cursor;
+
+    /** Plaid code for a login or account problem; null when healthy. */
+    @Getter
+    @Setter
+    @Column(name = "error_code", columnDefinition = "text")
+    private String errorCode;
+
+    @Getter
+    @Setter
+    @Column(name = "transactions_synced_at")
+    private Instant transactionsSyncedAt;
+
+    @Getter
+    @Setter
+    @Column(name = "transactions_failed_at")
+    private Instant transactionsFailedAt;
 }

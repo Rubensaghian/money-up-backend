@@ -39,7 +39,8 @@ public class DataCache {
                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
         List<String> parts = connections.findAllByUserId(user.getId()).stream()
                 .sorted(Comparator.comparing((PlaidConnection c) -> c.getId().toString()))
-                .map(c -> c.getId() + "|" + c.getCursor() + "|" + c.getAccountsLastFetchedAt())
+                .map(c -> c.getId() + "|" + c.getCursor() + "|" + c.getAccountsLastFetchedAt()
+                        + "|" + c.getErrorCode() + "|" + c.getTransactionsFailedAt())
                 .toList();
         return Integer.toHexString(parts.hashCode()); // shortcut: 32-bit hash, a collision only serves one stale page
     }
