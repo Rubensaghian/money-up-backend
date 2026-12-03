@@ -216,7 +216,7 @@ public class PlaidService {
         if (!response.isSuccessful() || body == null) {
             String code = PlaidErrors.code(response);
             plaidConnectionRepository.setErrorCode(connection.getId(), code != null ? code : "ACCOUNTS_REFRESH_FAILED");
-            throw new IOException("Plaid account request failed with status: " + response.code());
+            throw new IOException("Plaid account request failed with status: " + response.code() + " " + code);
         }
         fillInstitutionName(connection, body);
         accountSnapshotService.saveSnapshot(connection.getId(), user.getId(), body);
