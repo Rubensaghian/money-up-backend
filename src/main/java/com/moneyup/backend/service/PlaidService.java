@@ -65,13 +65,13 @@ public class PlaidService {
         this.webhookUrl = webhookUrl;
     }
 
-    private User getUser(String username) {
-        return userRepository.findByUsername(username)
+    private User getUser(String userId) {
+        return userRepository.findByPrincipal(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
     }
 
-    public String createLinkToken(String username) throws IOException {
-        User user = getUser(username);
+    public String createLinkToken(String userId) throws IOException {
+        User user = getUser(userId);
 
         LinkTokenCreateRequest request = linkTokenRequest(user).products(List.of(Products.TRANSACTIONS));
 
@@ -87,8 +87,8 @@ public class PlaidService {
     }
 
     /** Link "update mode": the user logs in to the same item again, so there are no products and no token exchange. */
-    public String createUpdateLinkToken(String username, UUID connectionId) throws IOException {
-        User user = getUser(username);
+    public String createUpdateLinkToken(String userId, UUID connectionId) throws IOException {
+        User user = getUser(userId);
         PlaidConnection connection = ownedConnection(user, connectionId);
 
         Response<LinkTokenCreateResponse> response = plaidClient.linkTokenCreate(linkTokenRequest(user)
@@ -100,8 +100,8 @@ public class PlaidService {
         return body.getLinkToken();
     }
 
-    public ConnectionSetupResponse completeReconnect(String username, UUID connectionId) throws IOException {
-        User user = getUser(username);
+    public ConnectionSetupResponse completeReconnect(String userId, UUID connectionId) throws IOException {
+        User user = getUser(userId);
         PlaidConnection connection = ownedConnection(user, connectionId);
 
         // Ask Plaid rather than trusting the browser that the login is fixed.
@@ -134,8 +134,8 @@ public class PlaidService {
                 .webhook(webhookUrl);
     }
 
-    public ConnectionSetupResponse swapPublicToken(String publicToken, String username) throws IOException {
-        User user = getUser(username);
+    public ConnectionSetupResponse swapPublicToken(String publicToken, String userId) throws IOException {
+        User user = getUser(userId);
 
         ItemPublicTokenExchangeRequest request = new ItemPublicTokenExchangeRequest()
                 .publicToken(publicToken);
@@ -178,12 +178,12 @@ public class PlaidService {
     }
 
     @Transactional(readOnly = true)
-    public List<PlaidConnectionResponse> getAccounts(String username) {
-        return cache.get(username, "accounts", () -> loadAccounts(username));
+    public List<PlaidConnectionResponse> getAccounts(String userId) {
+        return cache.get(userId, "accounts", () -> loadAccounts(userId));
     }
 
-    private List<PlaidConnectionResponse> loadAccounts(String username) {
-        User user = getUser(username);
+    private List<PlaidConnectionResponse> loadAccounts(String userId) {
+        User user = getUser(userId);
         List<PlaidConnection> connections = plaidConnectionRepository.findAllByUserId(user.getId());
         if (connections.isEmpty()) return List.of();
 
@@ -257,8 +257,8 @@ public class PlaidService {
 
     /** Opaque token that changes when this user's synced data changes; the browser polls it instead of Plaid. */
     @Transactional(readOnly = true)
-    public String getDataVersion(String username) {
-        return cache.version(username);
+    public String getDataVersion(String userId) {
+        return cache.version(userId);
     }
 
     /** Quiet banks send no webhook, so refresh any balances older than a day. */

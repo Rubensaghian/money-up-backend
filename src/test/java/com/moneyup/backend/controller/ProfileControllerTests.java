@@ -32,7 +32,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -50,22 +52,34 @@ class ProfileControllerTests {
 
     private MockMvc mvc;
     private MockHttpSession session;
+    private User alice;
 
     @BeforeEach
     void setup() throws Exception {
         reset(repository, profile);
-        User alice = new User();
+        alice = new User();
+        alice.setId(UUID.randomUUID());
         alice.setUsername("alice");
         alice.setEmail("alice@example.com");
         alice.setPasswordHash(passwordEncoder.encode("test-password"));
         when(repository.findByUsername("alice")).thenReturn(Optional.of(alice));
+        when(repository.findById(alice.getId())).thenReturn(Optional.of(alice));
+        when(repository.findByPrincipal(any())).thenCallRealMethod();
         SecurityContextHolder.clearContext();
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
 
-        session = (MockHttpSession) mvc.perform(get("/api/auth/csrf")).andReturn().getRequest().getSession(false);
-        mvc.perform(withCsrf(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"alice\",\"password\":\"test-password\"}"))).andExpect(status().isOk());
+        session = logIn();
+    }
+
+    private MockHttpSession logIn() throws Exception {
+        var fresh = (MockHttpSession) mvc.perform(get("/api/auth/csrf")).andReturn().getRequest().getSession(false);
+        var csrf = (CsrfToken) mvc.perform(get("/api/auth/csrf").session(fresh)).andReturn()
+                .getRequest().getAttribute(CsrfToken.class.getName());
+        mvc.perform(post("/api/auth/login").session(fresh).header(csrf.getHeaderName(), csrf.getToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"alice\",\"password\":\"test-password\"}")).andExpect(status().isOk());
+        return fresh;
     }
 
     /** Fetches a fresh CSRF token for the logged-in session and attaches it. */
@@ -76,14 +90,19 @@ class ProfileControllerTests {
     }
 
     @Test
-    void renamingKeepsTheSessionWorkingUnderTheNewName() throws Exception {
-        when(profile.update("alice", "bob", "alice@example.com"))
-                .thenReturn(new ProfileResponse("bob", "alice@example.com", false));
+    void renamingKeepsEveryDeviceSignedInUnderTheNewName() throws Exception {
+        MockHttpSession otherDevice = logIn();
+        when(profile.update(alice.getId().toString(), "bob", "alice@example.com")).thenAnswer(invocation -> {
+            alice.setUsername("bob");
+            return new ProfileResponse("bob", "alice@example.com", false);
+        });
         mvc.perform(withCsrf(put("/api/profile").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"bob\",\"email\":\"alice@example.com\"}")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("bob"));
-        mvc.perform(get("/api/me").session(session))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("bob"));
+        for (MockHttpSession device : List.of(session, otherDevice)) {
+            mvc.perform(get("/api/me").session(device))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("bob"));
+        }
     }
 
     @Test
@@ -91,7 +110,7 @@ class ProfileControllerTests {
         mvc.perform(withCsrf(put("/api/profile/password").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"currentPassword\":\"test-password\",\"newPassword\":\"new-password\"}")))
                 .andExpect(status().isNoContent());
-        verify(profile).changePassword("alice", "test-password", "new-password", session.getId());
+        verify(profile).changePassword(alice.getId().toString(), "test-password", "new-password", session.getId());
     }
 
     @Test
@@ -109,7 +128,7 @@ class ProfileControllerTests {
                     request.setMethod("PUT");
                     return request;
                 }))).andExpect(status().isNoContent());
-        verify(profile).setPicture(eq("alice"), eq("image/png"), org.mockito.AdditionalMatchers.aryEq(new byte[]{1, 2, 3}));
+        verify(profile).setPicture(eq(alice.getId().toString()), eq("image/png"), org.mockito.AdditionalMatchers.aryEq(new byte[]{1, 2, 3}));
     }
 
     @Test
@@ -117,7 +136,7 @@ class ProfileControllerTests {
         mvc.perform(withCsrf(delete("/api/profile").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"password\":\"test-password\"}")))
                 .andExpect(status().isNoContent());
-        verify(profile).deleteAccount("alice", "test-password");
+        verify(profile).deleteAccount(alice.getId().toString(), "test-password");
         mvc.perform(get("/api/me").session(session)).andExpect(status().isUnauthorized());
     }
 

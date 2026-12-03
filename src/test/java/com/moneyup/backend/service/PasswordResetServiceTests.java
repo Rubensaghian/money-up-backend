@@ -81,14 +81,14 @@ class PasswordResetServiceTests {
         assertNotEquals(issued.token(), issued.row().getTokenHash());
         service.reset(issued.token(), "new-password");
         assertEquals("hashed", user.getPasswordHash());
-        verify(sessions).findByPrincipalName("alice");
+        verify(sessions).findByPrincipalName(user.getId().toString());
         assertEquals(now, issued.row().getUsedAt());
         assertStatus(() -> service.reset(issued.token(), "new-password"));
     }
 
     @Test
     void resetLogsOutTheUsersOtherSessionsAndANewRequestReplacesOldTokens() throws Exception {
-        when(sessions.findByPrincipalName("alice")).thenReturn(java.util.Map.of("s1", mock(Session.class), "s2", mock(Session.class)));
+        when(sessions.findByPrincipalName(user.getId().toString())).thenReturn(java.util.Map.of("s1", mock(Session.class), "s2", mock(Session.class)));
         var issued = issue();
         verify(tokens).deleteAllByUserId(user.getId());
         service.reset(issued.token(), "new-password");

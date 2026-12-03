@@ -1,6 +1,5 @@
 package com.moneyup.backend.config;
 
-import com.moneyup.backend.Repository.UserRepository;
 import com.moneyup.backend.service.MfaService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -57,16 +56,14 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             matcher(HttpMethod.POST, "/api/profile/mfa/recovery-codes"));
 
     private final Map<String, Deque<Long>> hits = new ConcurrentHashMap<>();
-    private final UserRepository users;
     private final Clock clock;
 
     @Autowired
-    public AuthRateLimitFilter(UserRepository users) {
-        this(users, Clock.systemUTC());
+    public AuthRateLimitFilter() {
+        this(Clock.systemUTC());
     }
 
-    AuthRateLimitFilter(UserRepository users, Clock clock) {
-        this.users = users;
+    AuthRateLimitFilter(Clock clock) {
         this.clock = clock;
     }
 
@@ -125,7 +122,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         boolean allowed = allow("confirm-ip:" + request.getRemoteAddr());
         Principal principal = request.getUserPrincipal();
         if (principal == null) return allowed;
-        return allow("confirm-user:" + userKey(principal)) & allowed;
+        return allow("confirm-user:" + principal.getName()) & allowed; // the id, so a rename resets nothing
     }
 
     // The slot is taken before the code is checked (parallel guesses stay bounded) and given back unless it failed.
@@ -160,15 +157,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 user = String.valueOf(pending.userId());
             }
         } else if (request.getUserPrincipal() != null) {
-            user = userKey(request.getUserPrincipal());
+            user = request.getUserPrincipal().getName();
         }
         return user;
-    }
-
-    // Keyed by id, not name: renaming needs no password and must not reset the count.
-    private String userKey(Principal principal) {
-        return users.findByUsername(principal.getName())
-                .map(found -> String.valueOf(found.getId())).orElse(principal.getName());
     }
 
     private static void tooManyAttempts(HttpServletResponse response, long windowMs) throws IOException {

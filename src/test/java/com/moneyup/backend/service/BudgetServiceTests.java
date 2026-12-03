@@ -43,7 +43,7 @@ class BudgetServiceTests {
                 Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC), cache);
         user = new User();
         user.setId(UUID.randomUUID());
-        when(users.findByUsername("alice")).thenReturn(Optional.of(user));
+        when(users.findByPrincipal("alice")).thenReturn(Optional.of(user));
         connection = new PlaidConnection();
         connection.setId(UUID.randomUUID());
         connection.setUserId(user.getId());

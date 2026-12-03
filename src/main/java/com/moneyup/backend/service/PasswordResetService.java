@@ -104,7 +104,7 @@ public class PasswordResetService {
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         row.setUsedAt(Instant.now(clock));
         // Whoever held an old session (possibly the reason for the reset) is logged out.
-        sessions.findByPrincipalName(user.getUsername()).keySet().forEach(sessions::deleteById);
+        sessions.findByPrincipalName(user.getId().toString()).keySet().forEach(sessions::deleteById);
     }
 
     private ResponseStatusException invalid() {

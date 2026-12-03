@@ -11,6 +11,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findByEmail(String email);
 
+    /** The session principal is the user id. Anything else (a session from before that) matches nobody. */
+    default Optional<User> findByPrincipal(String principal) {
+        try {
+            return findById(UUID.fromString(principal));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
+    }
+
     boolean existsByEmail(String email);
     boolean existsByUsername(String username);
 }

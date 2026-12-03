@@ -84,6 +84,7 @@ class MfaControllerTests {
     @BeforeEach
     void setup() throws Exception {
         reset(users, settings, recovery, resetTokens, sessions, plaid);
+        when(users.findByPrincipal(any())).thenCallRealMethod();
         alice = user("alice");
         user("bob");
         fakeRepositories();
@@ -271,12 +272,12 @@ class MfaControllerTests {
         key = HexFormat.of().parseHex(Encryptors.delux("test", "0123456789abcdef")
                 .decrypt(rows.get(alice.getId()).getSecretEncrypted()));
         assertEquals(secret, Totp.base32(key));
-        assertFalse(mfa.isEnabled("alice")); // not until a code is confirmed
+        assertFalse(mfa.isEnabled(alice.getId().toString())); // not until a code is confirmed
         assertEquals(400, status(send(session, "/api/profile/mfa/enable", body(wrongCode()), "1.1.1.1")));
-        assertFalse(mfa.isEnabled("alice"));
+        assertFalse(mfa.isEnabled(alice.getId().toString()));
 
         Session other = mock(Session.class);
-        doReturn(Map.of("other-session", other, session.getId(), other)).when(sessions).findByPrincipalName("alice");
+        doReturn(Map.of("other-session", other, session.getId(), other)).when(sessions).findByPrincipalName(alice.getId().toString());
         JsonNode enabled = json(send(session, "/api/profile/mfa/enable", body(code()), "1.1.1.1"));
 
         assertEquals(10, enabled.get("recoveryCodes").size());
@@ -299,10 +300,10 @@ class MfaControllerTests {
         assertEquals(10, codes.size()); // a wrong password burns nothing
         assertEquals(400, status(send(session, "/api/profile/mfa/disable", confirm(wrongCode()), "1.1.1.1")));
         assertEquals(400, status(send(session, "/api/profile/mfa/disable", password(), "1.1.1.1")));
-        assertTrue(mfa.isEnabled("alice"));
+        assertTrue(mfa.isEnabled(alice.getId().toString()));
 
         assertEquals(204, status(send(session, "/api/profile/mfa/disable", confirm(recoveryCodes.getFirst()), "2.2.2.2")));
-        assertFalse(mfa.isEnabled("alice"));
+        assertFalse(mfa.isEnabled(alice.getId().toString()));
         assertTrue(codes.isEmpty());
         assertEquals(200, status(passwordLogin(session(), "alice")));
     }

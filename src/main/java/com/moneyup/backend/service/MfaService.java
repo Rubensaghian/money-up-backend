@@ -68,20 +68,20 @@ public class MfaService {
     }
 
     @Transactional(readOnly = true)
-    public boolean isEnabled(String username) {
-        return enabled(user(username).getId()).isPresent();
+    public boolean isEnabled(String userId) {
+        return enabled(user(userId).getId()).isPresent();
     }
 
     @Transactional(readOnly = true)
-    public MfaStatusResponse status(String username) {
-        UUID id = user(username).getId();
+    public MfaStatusResponse status(String userId) {
+        UUID id = user(userId).getId();
         return new MfaStatusResponse(enabled(id).isPresent(), recoveryCodes.countByUserId(id));
     }
 
     /** Called after the password check; empty when this user has no second factor. */
     @Transactional(readOnly = true)
-    public Optional<PendingLogin> startLogin(String username) {
-        User user = user(username);
+    public Optional<PendingLogin> startLogin(String userId) {
+        User user = user(userId);
         return enabled(user.getId()).map(mfa -> new PendingLogin(user.getId(), hash(user.getPasswordHash()),
                 clock.millis() + PENDING_TTL.toMillis()));
     }
@@ -98,8 +98,8 @@ public class MfaService {
     }
 
     @Transactional
-    public MfaSetupResponse setup(String username, String password) {
-        User user = user(username);
+    public MfaSetupResponse setup(String userId, String password) {
+        User user = user(userId);
         confirm(user, password);
         byte[] key = new byte[20];
         RANDOM.nextBytes(key);
@@ -114,8 +114,8 @@ public class MfaService {
 
     /** Confirms the enrollment, returns the recovery codes (shown once) and logs out every other session. */
     @Transactional
-    public List<String> enable(String username, String code, String currentSessionId) {
-        User user = user(username);
+    public List<String> enable(String userId, String code, String currentSessionId) {
+        User user = user(userId);
         UserMfa pending = settings.findById(user.getId()).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.CONFLICT, "Start the setup again."));
         if (pending.getEnabledAt() != null) throw alreadyEnabled();
@@ -125,30 +125,30 @@ public class MfaService {
         }
         List<String> codes = replaceRecoveryCodes(user.getId());
         // Those sessions were opened with the password alone.
-        sessions.findByPrincipalName(username).keySet().stream()
+        sessions.findByPrincipalName(userId).keySet().stream()
                 .filter(id -> !id.equals(currentSessionId)).forEach(sessions::deleteById);
         log.info("MFA enabled for user {}", user.getId());
         return codes;
     }
 
     @Transactional
-    public void disable(String username, String password, String code) {
-        User user = confirmPasswordAndCode(username, password, code);
+    public void disable(String userId, String password, String code) {
+        User user = confirmPasswordAndCode(userId, password, code);
         recoveryCodes.deleteAllByUserId(user.getId());
         settings.deleteById(user.getId());
         log.info("MFA disabled for user {}", user.getId());
     }
 
     @Transactional
-    public List<String> regenerateRecoveryCodes(String username, String password, String code) {
-        User user = confirmPasswordAndCode(username, password, code);
+    public List<String> regenerateRecoveryCodes(String userId, String password, String code) {
+        User user = confirmPasswordAndCode(userId, password, code);
         List<String> codes = replaceRecoveryCodes(user.getId());
         log.info("MFA recovery codes regenerated for user {}", user.getId());
         return codes;
     }
 
-    private User confirmPasswordAndCode(String username, String password, String code) {
-        User user = user(username);
+    private User confirmPasswordAndCode(String userId, String password, String code) {
+        User user = user(userId);
         confirm(user, password); // before the code, so a wrong password never burns a recovery code
         requireCode(enabled(user.getId()).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.CONFLICT, "Two-step verification is not enabled.")), code);
@@ -208,8 +208,8 @@ public class MfaService {
         }
     }
 
-    private User user(String username) {
-        return users.findByUsername(username).orElseThrow(() ->
+    private User user(String userId) {
+        return users.findByPrincipal(userId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
     }
 

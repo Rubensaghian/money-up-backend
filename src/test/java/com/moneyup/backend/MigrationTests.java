@@ -42,7 +42,7 @@ class MigrationTests extends PostgresTest {
 		reset(jdbc);
 		flyway.migrate();
 
-		assertEquals(List.of("0", "1", "2", "3", "4", "5", "6", "7", "8"), jdbc.queryForList(
+		assertEquals(List.of("0", "1", "2", "3", "4", "5", "6", "7", "8", "9"), jdbc.queryForList(
 				"select version from app.flyway_schema_history where type = 'SQL' order by installed_rank", String.class));
 	}
 
@@ -93,27 +93,29 @@ class MigrationTests extends PostgresTest {
 		flyway.migrate();
 		users.registerUser(signup());
 
-		String secret = mfa.setup("carol", "test-password").secret();
-		assertFalse(mfa.isEnabled("carol"));
-		mfa.setup("carol", "test-password"); // restarting an unconfirmed enrollment replaces the secret
+		String carol = jdbc.queryForObject("select id::text from app.\"user\"", String.class);
+
+		String secret = mfa.setup(carol, "test-password").secret();
+		assertFalse(mfa.isEnabled(carol));
+		mfa.setup(carol, "test-password"); // restarting an unconfirmed enrollment replaces the secret
 		byte[] key = java.util.HexFormat.of().parseHex(encryptor.decrypt(
 				jdbc.queryForObject("select secret_encrypted from app.user_mfa", String.class)));
 		assertNotEquals(secret, Totp.base32(key));
 
 		long step = System.currentTimeMillis() / 30_000;
-		List<String> codes = mfa.enable("carol", Totp.code(key, step - 1, 6), "current");
+		List<String> codes = mfa.enable(carol, Totp.code(key, step - 1, 6), "current");
 		assertEquals(409, assertThrows(ResponseStatusException.class,
-				() -> mfa.setup("carol", "test-password")).getStatusCode().value());
-		assertEquals(10, mfa.status("carol").recoveryCodesRemaining());
+				() -> mfa.setup(carol, "test-password")).getStatusCode().value());
+		assertEquals(10, mfa.status(carol).recoveryCodesRemaining());
 
-		var pending = mfa.startLogin("carol").orElseThrow();
+		var pending = mfa.startLogin(carol).orElseThrow();
 		assertEquals(1, successes(pending, Totp.code(key, System.currentTimeMillis() / 30_000, 6)));
 		assertEquals(1, successes(pending, codes.getFirst()));
-		assertEquals(9, mfa.status("carol").recoveryCodesRemaining());
+		assertEquals(9, mfa.status(carol).recoveryCodesRemaining());
 
 		String rows = "select (select count(*) from app.user_mfa) + (select count(*) from app.mfa_recovery_code)";
 		assertEquals(10, jdbc.queryForObject(rows, Integer.class)); // 1 secret + 9 unused codes
-		profile.deleteAccount("carol", "test-password");
+		profile.deleteAccount(carol, "test-password");
 		assertEquals(0, jdbc.queryForObject("select count(*) from app.\"user\"", Integer.class));
 		assertEquals(0, jdbc.queryForObject(rows, Integer.class));
 	}

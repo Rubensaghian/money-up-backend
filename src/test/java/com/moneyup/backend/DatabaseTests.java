@@ -59,13 +59,13 @@ class DatabaseTests extends PostgresTest {
 		UUID b = newBudget(user, "b", account);
 		assertEquals(List.of("a"), listedDefaults(user)); // also fills the cache
 
-		budgetService.setDefault(b, user.getUsername());
+		budgetService.setDefault(b, principal(user));
 
 		assertEquals(List.of("b"), storedDefaults(user));
 		assertEquals(List.of("b"), listedDefaults(user));
 
 		// Back to the older row: a single-UPDATE swap only breaks the unique index in this direction.
-		budgetService.setDefault(a, user.getUsername());
+		budgetService.setDefault(a, principal(user));
 		assertEquals(List.of("a"), storedDefaults(user));
 	}
 
@@ -77,13 +77,13 @@ class DatabaseTests extends PostgresTest {
 		UUID b = newBudget(user, "b", account);
 		UUID a = newBudget(user, "a", account);
 
-		budgetService.deleteBudget(b, user.getUsername());
+		budgetService.deleteBudget(b, principal(user));
 		assertEquals(List.of("c"), storedDefaults(user));
 
-		budgetService.deleteBudget(c, user.getUsername());
+		budgetService.deleteBudget(c, principal(user));
 		assertEquals(List.of("a"), storedDefaults(user));
 
-		budgetService.deleteBudget(a, user.getUsername());
+		budgetService.deleteBudget(a, principal(user));
 		assertEquals(List.of(), storedDefaults(user));
 	}
 
@@ -94,17 +94,17 @@ class DatabaseTests extends PostgresTest {
 		for (User u : List.of(user, other)) {
 			UUID account = newAccount(u);
 			UUID budget = newBudget(u, "a", account);
-			budgetService.setExcluded(budget, transactions.findAllByAccountId(account).getFirst().getId(), true, u.getUsername());
-			profileService.setPicture(u.getUsername(), "image/png", new byte[]{1});
+			budgetService.setExcluded(budget, transactions.findAllByAccountId(account).getFirst().getId(), true, principal(u));
+			profileService.setPicture(principal(u), "image/png", new byte[]{1});
 			resetService.requestReset(u.getEmail());
-			logIn(sessions, u.getUsername());
+			logIn(sessions, principal(u));
 		}
 		List<Integer> everything = Collections.nCopies(10, 1);
 		UUID[] mine = childIds(user); // looked up first: after the delete a join would hide orphans
 		UUID[] theirs = childIds(other);
 		assertEquals(everything, ownedRows(user, mine));
 
-		profileService.deleteAccount(user.getUsername(), PASSWORD);
+		profileService.deleteAccount(principal(user), PASSWORD);
 
 		assertEquals(Collections.nCopies(10, 0), ownedRows(user, mine));
 		assertEquals(everything, ownedRows(other, theirs));
@@ -119,8 +119,8 @@ class DatabaseTests extends PostgresTest {
 		again.setPassword(PASSWORD);
 		assertThrows(ResponseStatusException.class, () -> userService.registerUser(again));
 
-		String mixed = "Mixed" + user.getUsername() + "@Example.COM";
-		profileService.update(user.getUsername(), user.getUsername(), mixed);
+		String mixed = "Mixed" + principal(user) + "@Example.COM";
+		profileService.update(principal(user), user.getUsername(), mixed);
 		User stored = users.findById(user.getId()).orElseThrow();
 		assertEquals(mixed.toLowerCase(), stored.getEmail());
 
@@ -131,7 +131,7 @@ class DatabaseTests extends PostgresTest {
 	@Test
 	void resetTokenWorksOnceAndLogsOutSessions() throws Exception {
 		User user = newUser();
-		logIn(sessions, user.getUsername());
+		logIn(sessions, principal(user));
 		resetService.requestReset(user.getEmail());
 		String replaced = emailedToken(user);
 		clearInvocations(sender);
@@ -144,7 +144,7 @@ class DatabaseTests extends PostgresTest {
 
 		assertTrue(passwordEncoder.matches("new-password-123", users.findById(user.getId()).orElseThrow().getPasswordHash()));
 		assertEquals(1, count("select count(*) from app.password_reset_token where user_id = ? and used_at is not null", user.getId()));
-		assertEquals(0, count("select count(*) from app.spring_session where principal_name = ?", user.getUsername()));
+		assertEquals(0, count("select count(*) from app.spring_session where principal_name = ?", principal(user)));
 		assertThrows(ResponseStatusException.class, () -> resetService.reset(token, "third-password-123"));
 	}
 
@@ -160,8 +160,15 @@ class DatabaseTests extends PostgresTest {
 	}
 
 	@Test
+	void principalLookupFindsByIdAndIgnoresOldUsernamePrincipals() {
+		User user = newUser();
+		assertEquals(user.getId(), users.findByPrincipal(principal(user)).orElseThrow().getId());
+		assertTrue(users.findByPrincipal(user.getUsername()).isEmpty());
+	}
+
+	@Test
 	void profilePictureSavesReplacesAndDeletes() {
-		String name = newUser().getUsername();
+		String name = principal(newUser());
 		byte[] first = {0, 1, 2, -1};
 		byte[] second = new byte[1_000_000];
 		second[second.length - 1] = 7;
@@ -177,6 +184,10 @@ class DatabaseTests extends PostgresTest {
 
 		profileService.deletePicture(name);
 		assertTrue(profileService.picture(name).isEmpty());
+	}
+
+	private static String principal(User user) {
+		return user.getId().toString();
 	}
 
 	private User newUser() {
@@ -215,11 +226,11 @@ class DatabaseTests extends PostgresTest {
 
 	private UUID newBudget(User user, String name, UUID account) {
 		return budgetService.createBudget(new BudgetRequest(name, BudgetInterval.MONTHLY, BigDecimal.ONE, "USD", Set.of(account)),
-				user.getUsername()).id();
+				principal(user)).id();
 	}
 
 	private List<String> listedDefaults(User user) {
-		return budgetService.getBudgets(user.getUsername()).stream()
+		return budgetService.getBudgets(principal(user)).stream()
 				.filter(BudgetResponse::isDefault).map(BudgetResponse::name).toList();
 	}
 
@@ -247,7 +258,7 @@ class DatabaseTests extends PostgresTest {
 				count("select count(*) from app.budget_excluded_transactions where budget_id = ?", ids[2]),
 				count("select count(*) from app.user_profile_picture where user_id = ?", id),
 				count("select count(*) from app.password_reset_token where user_id = ?", id),
-				count("select count(*) from app.spring_session where principal_name = ?", user.getUsername()));
+				count("select count(*) from app.spring_session where principal_name = ?", principal(user)));
 	}
 
 	private int count(String sql, Object arg) {
@@ -262,9 +273,9 @@ class DatabaseTests extends PostgresTest {
 		return matcher.group(1);
 	}
 
-	private static <S extends Session> void logIn(SessionRepository<S> repository, String username) {
+	private static <S extends Session> void logIn(SessionRepository<S> repository, String principal) {
 		S session = repository.createSession();
-		session.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, username);
+		session.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, principal);
 		repository.save(session);
 	}
 }
