@@ -108,6 +108,12 @@ logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `no
 The rate limiter uses `getRemoteAddr()`, which is the real client IP only when the proxy is trusted
 by `server.forward-headers-strategy=native`. Behind a second proxy it would see that proxy's IP.
 
+## Stale balance refresh
+
+Accounts and balances refresh after a webhook sync. As a fallback, `PlaidService.refreshStaleAccounts` runs hourly
+(first run 5 minutes after startup) and refreshes any connection not fetched in 24 hours. It calls Plaid
+`/accounts/get` (Plaid's cached balances) and does not sync transactions.
+
 ## Manual sync (operator only)
 
 There is no HTTP endpoint for this. Starting the app with `--moneyup.sync-all=true` runs a one-shot job

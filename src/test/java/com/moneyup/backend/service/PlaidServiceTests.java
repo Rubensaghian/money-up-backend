@@ -59,6 +59,21 @@ class PlaidServiceTests {
     }
 
     @Test
+    void staleRefreshAsksForDayOldConnectionsAndCarriesOnPastAFailure() {
+        PlaidConnection first = connection("item-one");
+        PlaidConnection second = connection("item-two");
+        var cutoff = ArgumentCaptor.forClass(java.time.Instant.class);
+        when(connections.findByAccountsLastFetchedAtIsNullOrAccountsLastFetchedAtBefore(cutoff.capture()))
+                .thenReturn(List.of(first, second));
+
+        assertDoesNotThrow(() -> service.refreshStaleAccounts()); // neither id resolves, so both refreshes fail
+
+        verify(connections).findById(first.getId());
+        verify(connections).findById(second.getId());
+        assertEquals(24, java.time.Duration.between(cutoff.getValue(), java.time.Instant.now()).toHours());
+    }
+
+    @Test
     void noConnectionsReturnsAnEmptyListWithoutCallingPlaid() {
         when(connections.findAllByUserId(user.getId())).thenReturn(List.of());
 

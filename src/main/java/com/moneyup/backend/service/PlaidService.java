@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.encrypt.TextEncryptor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,7 +24,10 @@ import org.springframework.web.server.ResponseStatusException;
 import retrofit2.Response;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class PlaidService {
@@ -214,6 +218,16 @@ public class PlaidService {
         return cache.version(username);
     }
 
+    /** Quiet banks send no webhook, so refresh any balances older than a day. */
+    @Scheduled(initialDelay = 5, fixedDelay = 60, timeUnit = TimeUnit.MINUTES)
+    public void refreshStaleAccounts() {
+        Instant cutoff = Instant.now().minus(Duration.ofHours(24));
+        for (PlaidConnection connection : plaidConnectionRepository
+                .findByAccountsLastFetchedAtIsNullOrAccountsLastFetchedAtBefore(cutoff)) {
+            refreshAccountsAfterSync(connection.getId()); // direct call, so not @Async: one bank at a time
+        }
+    }
+
     /** Keeps balances fresh after a webhook sync. Never throws: a failure here must not fail the sync. */
     @Async
     public void refreshAccountsAfterSync(UUID connectionId) {
@@ -222,7 +236,7 @@ public class PlaidService {
             User user = userRepository.findById(connection.getUserId()).orElseThrow();
             refreshAccounts(connection, user);
         } catch (Exception exception) {
-            logger.error("Could not refresh accounts after sync for connection {}", connectionId, exception);
+            logger.error("Could not refresh accounts for connection {}", connectionId, exception);
         }
     }
 }
