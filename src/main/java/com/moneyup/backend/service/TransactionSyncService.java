@@ -179,10 +179,11 @@ public class TransactionSyncService {
     }
 
     private IOException syncFailure(PlaidConnection connection, Response<?> response) throws IOException {
-        if ("ITEM_LOGIN_REQUIRED".equals(PlaidErrors.code(response))) {
-            plaidConnectionRepository.setErrorCode(connection.getId(), "ITEM_LOGIN_REQUIRED");
+        String code = PlaidErrors.code(response);
+        if ("ITEM_LOGIN_REQUIRED".equals(code)) {
+            plaidConnectionRepository.setErrorCode(connection.getId(), code);
         }
-        return new IOException("Plaid transactions sync request failed with status: " + response.code());
+        return new IOException("Plaid transactions sync request failed with status: " + response.code() + " " + code);
     }
 
     private Optional<Accounts> findAccount(String plaidAccountId, PlaidConnection connection) {
