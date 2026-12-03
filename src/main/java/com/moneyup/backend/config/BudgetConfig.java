@@ -10,7 +10,7 @@ import java.time.ZoneId;
 @Configuration
 public class BudgetConfig {
     @Bean
-    public Clock budgetClock(@Value("${moneyup.budget.time-zone:UTC}") String timeZone) {
+    public Clock budgetClock(@Value("${moneyup.budget.time-zone:America/Los_Angeles}") String timeZone) {
         return Clock.system(ZoneId.of(timeZone));
     }
 }
