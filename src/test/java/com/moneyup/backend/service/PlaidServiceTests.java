@@ -59,7 +59,7 @@ class PlaidServiceTests {
     }
 
     @Test
-    void staleRefreshAsksForFourHourOldConnectionsAndCarriesOnPastAFailure() {
+    void staleRefreshAsksForDayOldConnectionsAndCarriesOnPastAFailure() {
         PlaidConnection first = connection("item-one");
         PlaidConnection second = connection("item-two");
         var cutoff = ArgumentCaptor.forClass(java.time.Instant.class);
@@ -70,7 +70,7 @@ class PlaidServiceTests {
 
         verify(connections).findById(first.getId());
         verify(connections).findById(second.getId());
-        assertEquals(4, java.time.Duration.between(cutoff.getValue(), java.time.Instant.now()).toHours());
+        assertEquals(24, java.time.Duration.between(cutoff.getValue(), java.time.Instant.now()).toHours());
     }
 
     @Test

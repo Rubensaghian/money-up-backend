@@ -218,10 +218,10 @@ public class PlaidService {
         return cache.version(username);
     }
 
-    /** Quiet banks send no webhook, so refresh any balances older than 4 hours. */
+    /** Quiet banks send no webhook, so refresh any balances older than a day. */
     @Scheduled(initialDelay = 5, fixedDelay = 60, timeUnit = TimeUnit.MINUTES)
     public void refreshStaleAccounts() {
-        Instant cutoff = Instant.now().minus(Duration.ofHours(4));
+        Instant cutoff = Instant.now().minus(Duration.ofHours(24));
         for (PlaidConnection connection : plaidConnectionRepository
                 .findByAccountsLastFetchedAtIsNullOrAccountsLastFetchedAtBefore(cutoff)) {
             refreshAccountsAfterSync(connection.getId()); // direct call, so not @Async: one bank at a time
