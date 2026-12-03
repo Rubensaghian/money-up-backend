@@ -68,7 +68,7 @@ class AuthRateLimitFilterTests {
     void codeCountOutlivesTheSweepOfShorterWindows() throws Exception {
         var session = new org.springframework.mock.web.MockHttpSession();
         session.setAttribute(com.moneyup.backend.service.MfaService.PENDING_LOGIN,
-                new com.moneyup.backend.service.MfaService.PendingLogin(java.util.UUID.randomUUID(), "x", 0));
+                new com.moneyup.backend.service.MfaService.PendingLogin(java.util.UUID.randomUUID(), "x", 0, "y"));
         java.util.concurrent.Callable<Integer> attempt = () -> {
             var request = new MockHttpServletRequest("POST", "/api/auth/login/mfa");
             request.setSession(session);

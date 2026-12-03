@@ -7,7 +7,7 @@ import lombok.Setter;
 import java.time.Instant;
 import java.util.UUID;
 
-// Separate from User so that a Hibernate full-row update of the user can never rewind lastUsedStep.
+/** A row with enabledAt set means this user gets a code by email when they log in. */
 @Entity
 @Table(name = "user_mfa")
 @Getter
@@ -17,12 +17,6 @@ public class UserMfa {
     @Column(name = "user_id")
     private UUID userId;
 
-    @Column(name = "secret_encrypted", nullable = false, columnDefinition = "text")
-    private String secretEncrypted;
-
     @Column(name = "enabled_at")
     private Instant enabledAt;
-
-    @Column(name = "last_used_step", nullable = false)
-    private long lastUsedStep;
 }

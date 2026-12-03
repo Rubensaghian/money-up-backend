@@ -1,23 +1,21 @@
 package com.moneyup.backend.service;
 
-import com.moneyup.backend.MfaRecoveryCode;
-import com.moneyup.backend.Repository.MfaRecoveryCodeRepository;
+import com.moneyup.backend.EmailNotificationSender;
 import com.moneyup.backend.Repository.UserMfaRepository;
 import com.moneyup.backend.Repository.UserRepository;
 import com.moneyup.backend.User;
 import com.moneyup.backend.UserMfa;
-import com.moneyup.backend.dto.MfaSetupResponse;
 import com.moneyup.backend.dto.MfaStatusResponse;
+import jakarta.mail.MessagingException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.encrypt.TextEncryptor;
+import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.util.UriUtils;
 
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
@@ -27,9 +25,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,31 +34,35 @@ import java.util.UUID;
 public class MfaService {
     /** Session attribute holding a {@link PendingLogin}: the password was right, the code is still owed. */
     public static final String PENDING_LOGIN = "MFA_PENDING_LOGIN";
-    public static final Duration PENDING_TTL = Duration.ofMinutes(5);
-    static final int RECOVERY_CODES = 10;
+    /** Session attribute holding a {@link PendingEnrollment}. */
+    public static final String PENDING_ENROLLMENT = "MFA_PENDING_ENROLLMENT";
+    public static final Duration PENDING_TTL = Duration.ofMinutes(10);
     private static final Logger log = LoggerFactory.getLogger(MfaService.class);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** Not a SecurityContext, so it grants nothing. The password fingerprint voids it on a reset or change. */
-    public record PendingLogin(UUID userId, String passwordFingerprint, long expiresAtMillis) implements Serializable {
+    public record PendingLogin(UUID userId, String passwordFingerprint, long expiresAtMillis, String codeHash)
+            implements Serializable {
+    }
+
+    /** The address the code went to; enabling only counts while it is still the account's email. */
+    public record PendingEnrollment(UUID userId, String email, long expiresAtMillis, String codeHash)
+            implements Serializable {
     }
 
     private final UserRepository users;
     private final UserMfaRepository settings;
-    private final MfaRecoveryCodeRepository recoveryCodes;
     private final PasswordEncoder passwordEncoder;
-    private final TextEncryptor encryptor;
+    private final EmailNotificationSender sender;
     private final FindByIndexNameSessionRepository<?> sessions;
     private final Clock clock;
 
-    public MfaService(UserRepository users, UserMfaRepository settings, MfaRecoveryCodeRepository recoveryCodes,
-                      PasswordEncoder passwordEncoder, TextEncryptor encryptor,
-                      FindByIndexNameSessionRepository<?> sessions, Clock clock) {
+    public MfaService(UserRepository users, UserMfaRepository settings, PasswordEncoder passwordEncoder,
+                      EmailNotificationSender sender, FindByIndexNameSessionRepository<?> sessions, Clock clock) {
         this.users = users;
         this.settings = settings;
-        this.recoveryCodes = recoveryCodes;
         this.passwordEncoder = passwordEncoder;
-        this.encryptor = encryptor;
+        this.sender = sender;
         this.sessions = sessions;
         this.clock = clock;
     }
@@ -74,128 +74,88 @@ public class MfaService {
 
     @Transactional(readOnly = true)
     public MfaStatusResponse status(String userId) {
-        UUID id = user(userId).getId();
-        return new MfaStatusResponse(enabled(id).isPresent(), recoveryCodes.countByUserId(id));
+        return new MfaStatusResponse(isEnabled(userId));
     }
 
-    /** Called after the password check; empty when this user has no second factor. */
-    @Transactional(readOnly = true)
+    // No @Transactional on the two methods that send mail: a slow SMTP server must not hold a DB connection.
+    /** Called after the password check; emails a code, or returns empty when this user has no second factor. */
     public Optional<PendingLogin> startLogin(String userId) {
         User user = user(userId);
-        return enabled(user.getId()).map(mfa -> new PendingLogin(user.getId(), hash(user.getPasswordHash()),
-                clock.millis() + PENDING_TTL.toMillis()));
+        if (enabled(user.getId()).isEmpty()) return Optional.empty();
+        String code = sendCode(user);
+        return Optional.of(new PendingLogin(user.getId(), hash(user.getPasswordHash()), expiry(), hash(code)));
     }
 
     /** Returns the username to sign in. 401 means start over with the password; 400 means try another code. */
-    @Transactional
+    @Transactional(readOnly = true)
     public String completeLogin(PendingLogin pending, String code) {
-        if (pending == null || clock.millis() >= pending.expiresAtMillis()) throw expired();
+        // a null hash is a pending login saved before codes were emailed
+        if (pending == null || pending.codeHash() == null || clock.millis() >= pending.expiresAtMillis()) throw expired();
         User user = users.findById(pending.userId()).orElseThrow(this::expired);
         if (!hash(user.getPasswordHash()).equals(pending.passwordFingerprint())) throw expired();
-        UserMfa mfa = enabled(user.getId()).orElseThrow(this::expired);
-        requireCode(mfa, code);
+        if (enabled(user.getId()).isEmpty()) throw expired();
+        requireCode(user.getId(), pending.codeHash(), code);
         return user.getUsername();
     }
 
-    @Transactional
-    public MfaSetupResponse setup(String userId, String password) {
+    /** Emails a code to prove the address receives mail before anything depends on it. */
+    public PendingEnrollment setup(String userId, String password) {
         User user = user(userId);
         confirm(user, password);
-        byte[] key = new byte[20];
-        RANDOM.nextBytes(key);
-        if (settings.startEnrollment(user.getId(), encryptor.encrypt(HexFormat.of().formatHex(key))) == 0) {
-            throw alreadyEnabled();
-        }
-        String secret = Totp.base32(key);
-        String uri = "otpauth://totp/MoneyUp:" + UriUtils.encode(user.getUsername(), StandardCharsets.UTF_8)
-                + "?secret=" + secret + "&issuer=MoneyUp";
-        return new MfaSetupResponse(secret, uri);
+        if (enabled(user.getId()).isPresent()) throw alreadyEnabled();
+        String code = sendCode(user);
+        return new PendingEnrollment(user.getId(), user.getEmail(), expiry(), hash(code));
     }
 
-    /** Confirms the enrollment, returns the recovery codes (shown once) and logs out every other session. */
+    /** Confirms the enrollment and logs out every other session. */
     @Transactional
-    public List<String> enable(String userId, String code, String currentSessionId) {
+    public void enable(String userId, PendingEnrollment pending, String code, String currentSessionId) {
         User user = user(userId);
-        UserMfa pending = settings.findById(user.getId()).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.CONFLICT, "Start the setup again."));
-        if (pending.getEnabledAt() != null) throw alreadyEnabled();
-        long step = Totp.matchingStep(key(pending), normalize(code), now()).orElseThrow(() -> wrongCode(user.getId()));
-        if (settings.enable(user.getId(), pending.getSecretEncrypted(), Instant.now(clock), step) != 1) {
-            throw alreadyEnabled();
+        if (pending == null || !pending.userId().equals(user.getId()) || !pending.email().equals(user.getEmail())
+                || clock.millis() >= pending.expiresAtMillis()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Start the setup again.");
         }
-        List<String> codes = replaceRecoveryCodes(user.getId());
+        requireCode(user.getId(), pending.codeHash(), code);
+        if (settings.enable(user.getId(), Instant.now(clock)) != 1) throw alreadyEnabled();
         // Those sessions were opened with the password alone.
         sessions.findByPrincipalName(userId).keySet().stream()
                 .filter(id -> !id.equals(currentSessionId)).forEach(sessions::deleteById);
         log.info("MFA enabled for user {}", user.getId());
-        return codes;
     }
 
+    /** The password is enough: the session already passed MFA. */
     @Transactional
-    public void disable(String userId, String password, String code) {
-        User user = confirmPasswordAndCode(userId, password, code);
-        recoveryCodes.deleteAllByUserId(user.getId());
+    public void disable(String userId, String password) {
+        User user = user(userId);
+        confirm(user, password);
         settings.deleteById(user.getId());
         log.info("MFA disabled for user {}", user.getId());
     }
 
-    @Transactional
-    public List<String> regenerateRecoveryCodes(String userId, String password, String code) {
-        User user = confirmPasswordAndCode(userId, password, code);
-        List<String> codes = replaceRecoveryCodes(user.getId());
-        log.info("MFA recovery codes regenerated for user {}", user.getId());
-        return codes;
-    }
-
-    private User confirmPasswordAndCode(String userId, String password, String code) {
-        User user = user(userId);
-        confirm(user, password); // before the code, so a wrong password never burns a recovery code
-        requireCode(enabled(user.getId()).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.CONFLICT, "Two-step verification is not enabled.")), code);
-        return user;
-    }
-
-    /** Accepts a current TOTP code or an unused recovery code, and spends it. */
-    private void requireCode(UserMfa mfa, String code) {
-        String value = normalize(code);
-        if (value.matches("[0-9]{6}")) {
-            var step = Totp.matchingStep(key(mfa), value, now());
-            if (step.isEmpty() || settings.useStep(mfa.getUserId(), step.getAsLong()) != 1) throw wrongCode(mfa.getUserId());
-        } else {
-            // looked up by SHA-256, so lookup timing reveals nothing usable about an 80-bit code
-            if (recoveryCodes.consume(mfa.getUserId(), hash(value)) != 1) throw wrongCode(mfa.getUserId());
-            log.info("MFA recovery code used by user {}", mfa.getUserId());
+    private void requireCode(UUID userId, String codeHash, String code) {
+        if (!codeHash.equals(hash(code.replaceAll("[\\s-]", "")))) {
+            log.warn("MFA wrong code for user {}", userId);
+            // 400, not 401: the frontend treats 401 as "session gone".
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That code is incorrect.");
         }
     }
 
-    private List<String> replaceRecoveryCodes(UUID userId) {
-        recoveryCodes.deleteAllByUserId(userId);
-        List<String> shown = new ArrayList<>();
-        List<MfaRecoveryCode> rows = new ArrayList<>();
-        for (int i = 0; i < RECOVERY_CODES; i++) {
-            byte[] raw = new byte[10]; // 80 bits, too many to brute-force from a leaked hash
-            RANDOM.nextBytes(raw);
-            String code = Totp.base32(raw);
-            MfaRecoveryCode row = new MfaRecoveryCode();
-            row.setUserId(userId);
-            row.setCodeHash(hash(code));
-            rows.add(row);
-            shown.add(String.join("-", code.split("(?<=\\G.{4})")));
+    private String sendCode(User user) {
+        String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
+        try {
+            sender.send(user.getEmail(), "Your MoneyUp code", "<p>Your MoneyUp code is <strong>" + code
+                    + "</strong>. It expires in " + PENDING_TTL.toMinutes()
+                    + " minutes.</p><p>If you didn't try to log in, change your password.</p>");
+        } catch (MessagingException | MailException e) {
+            log.error("MFA code email failed for user {}", user.getId(), e);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "We couldn't email your code. Please try again in a minute.");
         }
-        recoveryCodes.saveAll(rows);
-        return shown;
+        return code;
     }
 
-    private static String normalize(String code) {
-        return code.replaceAll("[\\s-]", "").toUpperCase(Locale.ROOT);
-    }
-
-    private byte[] key(UserMfa mfa) {
-        return HexFormat.of().parseHex(encryptor.decrypt(mfa.getSecretEncrypted()));
-    }
-
-    private long now() {
-        return clock.millis() / 1000;
+    private long expiry() {
+        return clock.millis() + PENDING_TTL.toMillis();
     }
 
     private Optional<UserMfa> enabled(UUID userId) {
@@ -215,12 +175,6 @@ public class MfaService {
 
     private ResponseStatusException expired() {
         return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Your login expired. Enter your password again.");
-    }
-
-    // 400, not 401: the frontend treats 401 as "session gone".
-    private ResponseStatusException wrongCode(UUID userId) {
-        log.warn("MFA wrong or reused code for user {}", userId);
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "That code is incorrect or was already used.");
     }
 
     private static ResponseStatusException alreadyEnabled() {

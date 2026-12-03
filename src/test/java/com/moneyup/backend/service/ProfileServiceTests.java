@@ -25,6 +25,7 @@ class ProfileServiceTests {
     private ProfilePictureRepository pictures;
     private FindByIndexNameSessionRepository<Session> sessions;
     private DataCache cache;
+    private MfaService mfa;
     private ProfileService service;
     private User user;
 
@@ -36,7 +37,8 @@ class ProfileServiceTests {
         pictures = mock(ProfilePictureRepository.class);
         sessions = mock(FindByIndexNameSessionRepository.class);
         cache = mock(DataCache.class);
-        service = new ProfileService(users, encoder, pictures, sessions, cache);
+        mfa = mock(MfaService.class);
+        service = new ProfileService(users, encoder, pictures, sessions, cache, mfa);
         user = new User();
         user.setId(UUID.randomUUID());
         user.setUsername("alice");
@@ -55,6 +57,14 @@ class ProfileServiceTests {
         assertEquals(HttpStatus.CONFLICT, status(() -> service.update("alice", "bob", "a@example.com")));
         assertEquals(HttpStatus.CONFLICT, status(() -> service.update("alice", "alice", "b@example.com")));
         assertEquals("alice", service.update("alice", "alice", "a@example.com").username());
+    }
+
+    @Test
+    void emailCannotChangeWhileCodesAreSentToIt() {
+        when(mfa.isEnabled("alice")).thenReturn(true);
+        assertEquals(HttpStatus.CONFLICT, status(() -> service.update("alice", "alice", "new@example.com")));
+        assertEquals("a@example.com", user.getEmail());
+        assertEquals("alicia", service.update("alice", "alicia", "A@example.com").username()); // same address
     }
 
     @Test

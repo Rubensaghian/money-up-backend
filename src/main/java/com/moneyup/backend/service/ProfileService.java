@@ -26,14 +26,16 @@ public class ProfileService {
     private final ProfilePictureRepository pictures;
     private final FindByIndexNameSessionRepository<?> sessions;
     private final DataCache cache;
+    private final MfaService mfa;
 
     public ProfileService(UserRepository users, PasswordEncoder passwordEncoder, ProfilePictureRepository pictures,
-                          FindByIndexNameSessionRepository<?> sessions, DataCache cache) {
+                          FindByIndexNameSessionRepository<?> sessions, DataCache cache, MfaService mfa) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.pictures = pictures;
         this.sessions = sessions;
         this.cache = cache;
+        this.mfa = mfa;
     }
 
     @Transactional(readOnly = true)
@@ -50,6 +52,10 @@ public class ProfileService {
         email = email.toLowerCase(Locale.ROOT);
         if (!email.equals(user.getEmail()) && users.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use.");
+        }
+        // Login codes go to this address: a typo or a borrowed session must not redirect them.
+        if (!email.equals(user.getEmail()) && mfa.isEnabled(userId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Turn off two-step verification to change your email.");
         }
         user.setUsername(newUsername);
         user.setEmail(email);
