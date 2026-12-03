@@ -18,7 +18,7 @@ jobs:
       # RUN_DB_TESTS is intentionally unset so CI never touches a real database
       - run: ./gradlew test dbTest bootJar # dbTest uses the runner's Docker
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-report
           path: build/reports/tests
