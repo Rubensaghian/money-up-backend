@@ -59,6 +59,21 @@ class PlaidServiceTests {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void failedAccountRefreshRecordsPlaidsErrorCode() throws IOException {
+        PlaidConnection broken = connection("item-broken");
+        Call<AccountsGetResponse> call = mock(Call.class);
+        when(api.accountsGet(any())).thenReturn(call);
+        when(call.execute()).thenReturn(Response.error(400, okhttp3.ResponseBody.create(
+                "{\"error_code\": \"ITEM_LOGIN_REQUIRED\"}", okhttp3.MediaType.get("application/json"))));
+
+        assertThrows(IOException.class, () -> service.refreshAccounts(broken, user));
+
+        verify(connections).setErrorCode(broken.getId(), "ITEM_LOGIN_REQUIRED");
+        verifyNoInteractions(snapshots);
+    }
+
+    @Test
     void anotherUsersConnectionCannotBeReconnected() {
         PlaidConnection other = connection("item-other");
         other.setUserId(UUID.randomUUID());

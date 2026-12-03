@@ -185,6 +185,21 @@ class AccountSnapshotServiceTests {
         return account;
     }
 
+    @Test
+    void connectionErrorFollowsTheItemButKeepsAnExpiryWarning() {
+        AccountsGetResponse broken = snapshot(List.of());
+        broken.getItem().error(new PlaidError().errorCode("ITEM_LOGIN_REQUIRED"));
+        service.saveSnapshot(connectionId, userId, broken);
+        assertEquals("ITEM_LOGIN_REQUIRED", connection.getErrorCode());
+
+        service.saveSnapshot(connectionId, userId, snapshot(List.of()));
+        assertNull(connection.getErrorCode());
+
+        connection.setErrorCode("PENDING_DISCONNECT");
+        service.saveSnapshot(connectionId, userId, snapshot(List.of()));
+        assertEquals("PENDING_DISCONNECT", connection.getErrorCode());
+    }
+
     private static AccountBase remote(String id, String name, Double balance) {
         return new AccountBase().accountId(id).name(name).mask("1234")
                 .type(AccountType.DEPOSITORY).subtype(AccountSubtype.CHECKING)
