@@ -111,7 +111,7 @@ by `server.forward-headers-strategy=native`. Behind a second proxy it would see 
 ## Stale balance refresh
 
 Accounts and balances refresh after a webhook sync. As a fallback, `PlaidService.refreshStaleAccounts` runs hourly
-(first run 5 minutes after startup) and refreshes any connection not fetched in 24 hours. It calls Plaid
+(first run 5 minutes after startup) and refreshes any connection not fetched in 4 hours. It calls Plaid
 `/accounts/get` (Plaid's cached balances) and does not sync transactions.
 
 ## Manual sync (operator only)
