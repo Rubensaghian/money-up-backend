@@ -34,8 +34,8 @@ public class DataCache {
     }
 
     /** Opaque token that changes when this user's synced data changes. */
-    public String version(String username) {
-        var user = users.findByUsername(username).orElseThrow(() ->
+    public String version(String userId) {
+        var user = users.findByPrincipal(userId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
         List<String> parts = connections.findAllByUserId(user.getId()).stream()
                 .sorted(Comparator.comparing((PlaidConnection c) -> c.getId().toString()))
@@ -47,13 +47,13 @@ public class DataCache {
 
     /** {@code page} must also encode anything else the result depends on (ids, the current date). */
     @SuppressWarnings("unchecked")
-    public <T> T get(String username, String page, Supplier<T> loader) {
-        return (T) cache.get(List.of(username, version(username), page), key -> loader.get());
+    public <T> T get(String userId, String page, Supplier<T> loader) {
+        return (T) cache.get(List.of(userId, version(userId), page), key -> loader.get());
     }
 
     /** Drops the user's cached pages; after commit when inside a transaction, so readers can't re-cache old data. */
-    public void evict(String username) {
-        Runnable drop = () -> cache.asMap().keySet().removeIf(key -> key.get(0).equals(username));
+    public void evict(String userId) {
+        Runnable drop = () -> cache.asMap().keySet().removeIf(key -> key.get(0).equals(userId));
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override public void afterCommit() { drop.run(); }

@@ -1,6 +1,5 @@
 package com.moneyup.backend.config;
 
-import com.moneyup.backend.Repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -16,7 +15,7 @@ import static org.mockito.Mockito.mock;
 
 class AuthRateLimitFilterTests {
     private final AtomicLong now = new AtomicLong(1_000_000);
-    private final AuthRateLimitFilter filter = new AuthRateLimitFilter(mock(UserRepository.class), new Clock() {
+    private final AuthRateLimitFilter filter = new AuthRateLimitFilter(new Clock() {
         public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
         public Clock withZone(java.time.ZoneId zone) { return this; }
         public Instant instant() { return Instant.ofEpochMilli(now.get()); }

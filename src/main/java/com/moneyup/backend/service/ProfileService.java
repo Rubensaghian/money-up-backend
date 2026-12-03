@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -36,22 +37,20 @@ public class ProfileService {
     }
 
     @Transactional(readOnly = true)
-    public ProfileResponse get(String username) {
-        return response(user(username));
+    public ProfileResponse get(String userId) {
+        return response(user(userId));
     }
 
     @Transactional
-    public ProfileResponse update(String username, String newUsername, String email) {
-        User user = user(username);
+    public ProfileResponse update(String userId, String newUsername, String email) {
+        User user = user(userId);
         if (!newUsername.equals(user.getUsername()) && users.existsByUsername(newUsername)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Username is already in use.");
         }
+        email = email.toLowerCase(Locale.ROOT);
         if (!email.equals(user.getEmail()) && users.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use.");
         }
-        // shortcut: the session principal is the username, so the user's OTHER sessions stop working after a rename;
-        // key sessions by user id to fix.
-        cache.evict(username); // cached pages are keyed by username
         user.setUsername(newUsername);
         user.setEmail(email);
         return response(user);
@@ -59,34 +58,34 @@ public class ProfileService {
 
     /** Logs out every other session, so a stolen one can't outlive the password change. */
     @Transactional
-    public void changePassword(String username, String currentPassword, String newPassword, String currentSessionId) {
-        User user = user(username);
+    public void changePassword(String userId, String currentPassword, String newPassword, String currentSessionId) {
+        User user = user(userId);
         confirm(user, currentPassword);
         user.setPasswordHash(passwordEncoder.encode(newPassword));
-        sessions.findByPrincipalName(username).keySet().stream()
+        sessions.findByPrincipalName(userId).keySet().stream()
                 .filter(id -> !id.equals(currentSessionId)).forEach(sessions::deleteById);
     }
 
     @Transactional
-    public void setPicture(String username, String contentType, byte[] data) {
+    public void setPicture(String userId, String contentType, byte[] data) {
         if (contentType == null || !PICTURE_TYPES.contains(contentType) || data.length == 0 || data.length > MAX_PICTURE_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a PNG, JPEG or WebP image under 1 MB.");
         }
         ProfilePicture picture = new ProfilePicture();
-        picture.setUserId(user(username).getId());
+        picture.setUserId(user(userId).getId());
         picture.setContentType(contentType);
         picture.setData(data);
         pictures.save(picture);
     }
 
     @Transactional(readOnly = true)
-    public Optional<ProfilePicture> picture(String username) {
-        return pictures.findById(user(username).getId());
+    public Optional<ProfilePicture> picture(String userId) {
+        return pictures.findById(user(userId).getId());
     }
 
     @Transactional
-    public void deletePicture(String username) {
-        pictures.deleteById(user(username).getId());
+    public void deletePicture(String userId) {
+        pictures.deleteById(user(userId).getId());
     }
 
     /**
@@ -94,12 +93,12 @@ public class ProfileService {
      * transactions, picture) cascades on delete (see db/schemas).
      */
     @Transactional
-    public void deleteAccount(String username, String password) {
-        User user = user(username);
+    public void deleteAccount(String userId, String password) {
+        User user = user(userId);
         confirm(user, password);
-        cache.evict(username);
+        cache.evict(userId);
         users.delete(user);
-        sessions.findByPrincipalName(username).keySet().forEach(sessions::deleteById);
+        sessions.findByPrincipalName(userId).keySet().forEach(sessions::deleteById);
     }
 
     private void confirm(User user, String password) {
@@ -112,8 +111,8 @@ public class ProfileService {
         return new ProfileResponse(user.getUsername(), user.getEmail(), pictures.existsById(user.getId()));
     }
 
-    private User user(String username) {
-        return users.findByUsername(username).orElseThrow(() ->
+    private User user(String userId) {
+        return users.findByPrincipal(userId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
     }
 }

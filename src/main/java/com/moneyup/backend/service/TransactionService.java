@@ -41,18 +41,18 @@ public class TransactionService {
         this.cache = cache;
     }
 
-    private User getUser(String username) {
-        return userRepository.findByUsername(username)
+    private User getUser(String userId) {
+        return userRepository.findByPrincipal(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
     }
 
     @Transactional(readOnly = true)
-    public List<AllTransactionResponse> getTransactions(String username) {
-        return cache.get(username, "transactions", () -> loadTransactions(username));
+    public List<AllTransactionResponse> getTransactions(String userId) {
+        return cache.get(userId, "transactions", () -> loadTransactions(userId));
     }
 
-    private List<AllTransactionResponse> loadTransactions(String username) {
-        User user = getUser(username);
+    private List<AllTransactionResponse> loadTransactions(String userId) {
+        User user = getUser(userId);
 
         List<PlaidConnection> connections = plaidConnectionRepository.findAllByUserId(user.getId());
 

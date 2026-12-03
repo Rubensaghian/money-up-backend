@@ -66,7 +66,8 @@ public class AuthController {
             HttpServletResponse response) {
         userService.registerUser(signup);
 
-        AuthResponse user = signIn(checkPassword(signup.getUsername(), signup.getPassword()), request, response);
+        AuthResponse user = signIn(checkPassword(signup.getUsername(), signup.getPassword()), signup.getUsername(),
+                request, response);
         return ResponseEntity.status(HttpStatus.CREATED).body(user);
     }
 
@@ -79,7 +80,7 @@ public class AuthController {
         Authentication authentication = checkPassword(login.username(), login.password());
         var pending = mfaService.startLogin(authentication.getName());
         if (pending.isEmpty()) {
-            return ResponseEntity.ok(signIn(authentication, request, response));
+            return ResponseEntity.ok(signIn(authentication, login.username(), request, response));
         }
         HttpSession session = request.getSession();
         request.changeSessionId();
@@ -98,9 +99,10 @@ public class AuthController {
         HttpSession session = request.getSession(false);
         var pending = session == null ? null
                 : (MfaService.PendingLogin) session.getAttribute(MfaService.PENDING_LOGIN);
-        UserDetails user = userDetailsService.loadUserByUsername(mfaService.completeLogin(pending, code.code()));
+        String username = mfaService.completeLogin(pending, code.code());
+        UserDetails user = userDetailsService.loadUserByUsername(username);
         if (user instanceof CredentialsContainer credentials) credentials.eraseCredentials();
-        return signIn(UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities()),
+        return signIn(UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities()), username,
                 request, response);
     }
 
@@ -127,7 +129,7 @@ public class AuthController {
     }
 
     private AuthResponse signIn(
-            Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+            Authentication authentication, String username, HttpServletRequest request, HttpServletResponse response) {
         HttpSession session = request.getSession(false);
         if (session != null) session.removeAttribute(MfaService.PENDING_LOGIN);
         sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
@@ -136,6 +138,6 @@ public class AuthController {
         SecurityContextHolder.setContext(context);
         securityContextRepository.saveContext(context, request, response);
 
-        return new AuthResponse(authentication.getName());
+        return new AuthResponse(username);
     }
 }

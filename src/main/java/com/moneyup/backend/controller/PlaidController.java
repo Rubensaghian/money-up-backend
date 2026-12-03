@@ -37,10 +37,10 @@ public class PlaidController {
 
     @PostMapping("/generate_link_token")
     public Map<String,String> generateLinkToken(Authentication authentication) throws IOException {
-        String username = authentication.getName();
+        String userId = authentication.getName();
 
-        requireMfa(username);
-        String linkToken = plaidService.createLinkToken(username);
+        requireMfa(userId);
+        String linkToken = plaidService.createLinkToken(userId);
 
         return Map.of("link_token", linkToken);
     }
@@ -49,11 +49,11 @@ public class PlaidController {
     public ConnectionSetupResponse swapPublicToken(
             @Valid @RequestBody PublicTokenRequest request, Authentication authentication) throws IOException {
 
-        String username = authentication.getName();
+        String userId = authentication.getName();
 
-        requireMfa(username);
+        requireMfa(userId);
         String publicToken = request.publicToken();
-        return plaidService.swapPublicToken(publicToken, username);
+        return plaidService.swapPublicToken(publicToken, userId);
     }
 
     @PostMapping("/api/connections/{id}/link_token")
@@ -69,8 +69,8 @@ public class PlaidController {
     }
 
     // Plaid requires MFA wherever Link runs. 428 lets the frontend point the user to the setup.
-    private void requireMfa(String username) {
-        if (!mfaService.isEnabled(username)) {
+    private void requireMfa(String userId) {
+        if (!mfaService.isEnabled(userId)) {
             throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED,
                     "Turn on two-step verification on your Profile page before connecting a bank.");
         }

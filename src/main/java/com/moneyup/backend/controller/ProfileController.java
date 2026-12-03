@@ -3,16 +3,13 @@ package com.moneyup.backend.controller;
 import com.moneyup.backend.dto.*;
 import com.moneyup.backend.service.ProfileService;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -24,11 +21,9 @@ import java.io.IOException;
 @RequestMapping("/api/profile")
 public class ProfileController {
     private final ProfileService profile;
-    private final SecurityContextRepository securityContextRepository;
 
-    public ProfileController(ProfileService profile, SecurityContextRepository securityContextRepository) {
+    public ProfileController(ProfileService profile) {
         this.profile = profile;
-        this.securityContextRepository = securityContextRepository;
     }
 
     @GetMapping
@@ -37,19 +32,8 @@ public class ProfileController {
     }
 
     @PutMapping
-    public ProfileResponse update(@Valid @RequestBody ProfileUpdateRequest request, Authentication authentication,
-                                  HttpServletRequest httpRequest, HttpServletResponse response) {
-        ProfileResponse updated = profile.update(authentication.getName(), request.username(), request.email());
-        if (!updated.username().equals(authentication.getName())) {
-            // The session's principal is the username, so re-point it or the next request would 401.
-            var renamed = UsernamePasswordAuthenticationToken.authenticated(
-                    updated.username(), authentication.getCredentials(), authentication.getAuthorities());
-            var context = SecurityContextHolder.createEmptyContext();
-            context.setAuthentication(renamed);
-            SecurityContextHolder.setContext(context);
-            securityContextRepository.saveContext(context, httpRequest, response);
-        }
-        return updated;
+    public ProfileResponse update(@Valid @RequestBody ProfileUpdateRequest request, Authentication authentication) {
+        return profile.update(authentication.getName(), request.username(), request.email());
     }
 
     @PutMapping("/password")

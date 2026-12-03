@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 @Service
 public class UserService {
@@ -25,12 +26,13 @@ public class UserService {
         if (userRepository.existsByUsername(signupRequest.getUsername())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Username is already in use.");
         }
-        if (userRepository.existsByEmail(signupRequest.getEmail())) {
+        String email = signupRequest.getEmail().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use.");
         }
         User user = new User();
         user.setUsername(signupRequest.getUsername());
-        user.setEmail(signupRequest.getEmail());
+        user.setEmail(email);
 
         String password = signupRequest.getPassword();
 
