@@ -31,8 +31,11 @@ public class TransactionSaveService {
         transactionRepository.saveAll(transactionsToUpdate);
         transactionRepository.deleteAll(transactionsToDelete);
 
+        // Reload: saving the caller's copy would undo account details refreshed since it was read.
+        PlaidConnection current = plaidConnectionRepository.findById(connection.getId()).orElseThrow();
+        current.setCursor(nextCursor);
+        plaidConnectionRepository.save(current);
         connection.setCursor(nextCursor);
-        plaidConnectionRepository.save(connection);
     }
 
 }
