@@ -1,6 +1,6 @@
 # Build from the backend repo root; the frontend lives in a separate repo and is fetched at build time.
 #   docker build -t moneyup .
-FROM node:24-alpine AS frontend
+FROM node:25-alpine AS frontend
 RUN apk add --no-cache git
 ARG FRONTEND_REPO=https://github.com/Rubensaghian/MoneyUp.git
 ARG FRONTEND_REF=main
