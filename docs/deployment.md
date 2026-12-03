@@ -58,6 +58,11 @@ to. A misnamed migration file fails startup.
 
 `V3` gives a default budget only to users who do not have one.
 
+`V8` lower-cases emails and fails startup if two accounts differ only by case. Check before deploying; this must return no rows:
+`select lower(email), count(*) from app."user" group by 1 having count(*) > 1;`
+
+`V9` signs everyone out once (sessions moved from username to user id).
+
 ### Writing a migration
 
 - Add `V<next>__short_name.sql` next to the others and name tables `app.<table>`.

@@ -80,6 +80,10 @@ class AuthControllerTests {
             return user;
         });
 
+        when(repository.findById(any())).thenAnswer(invocation ->
+                users.values().stream().filter(user -> user.getId().equals(invocation.getArgument(0))).findFirst());
+        when(repository.findByPrincipal(anyString())).thenCallRealMethod();
+
         SecurityContextHolder.clearContext();
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
@@ -184,7 +188,7 @@ class AuthControllerTests {
         Token freshToken = csrf(oldToken.session());
         mvc.perform(jsonPost("/test/protected", "{}", freshToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("alice"));
+                .andExpect(jsonPath("$.username").value(users.get("alice").getId().toString()));
     }
 
     @Test
@@ -244,7 +248,7 @@ class AuthControllerTests {
         mvc.perform(jsonPost("/api/auth/login", LOGIN, csrf)).andExpect(status().isOk());
         mvc.perform(get("/api/auth/internal").session(csrf.session()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.username").value("alice"));
+                .andExpect(jsonPath("$.username").value(users.get("alice").getId().toString())); // the principal
     }
 
     @Test
@@ -295,6 +299,7 @@ class AuthControllerTests {
 
     private void existingUser() {
         User user = new User();
+        user.setId(UUID.randomUUID());
         user.setUsername("alice");
         user.setEmail("alice@example.com");
         user.setPasswordHash(passwordEncoder.encode("test-password"));

@@ -55,7 +55,7 @@ class PlaidServiceTests {
         user = new User();
         user.setId(UUID.randomUUID());
         user.setUsername("alice");
-        when(users.findByUsername("alice")).thenReturn(Optional.of(user));
+        when(users.findByPrincipal("alice")).thenReturn(Optional.of(user));
     }
 
     @Test

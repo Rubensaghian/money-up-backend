@@ -38,7 +38,7 @@ public class NotificationSettingsController {
     }
 
     private User user(Authentication authentication) {
-        return users.findByUsername(authentication.getName()).orElseThrow(() ->
+        return users.findByPrincipal(authentication.getName()).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
     }
 

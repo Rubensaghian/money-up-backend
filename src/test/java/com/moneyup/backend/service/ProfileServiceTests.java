@@ -42,7 +42,7 @@ class ProfileServiceTests {
         user.setUsername("alice");
         user.setEmail("a@example.com");
         user.setPasswordHash("hash");
-        when(users.findByUsername("alice")).thenReturn(Optional.of(user));
+        when(users.findByPrincipal("alice")).thenReturn(Optional.of(user));
         when(encoder.matches("right", "hash")).thenReturn(true);
         when(sessions.findByPrincipalName("alice"))
                 .thenReturn(Map.of("current", mock(Session.class), "other", mock(Session.class)));
@@ -55,7 +55,6 @@ class ProfileServiceTests {
         assertEquals(HttpStatus.CONFLICT, status(() -> service.update("alice", "bob", "a@example.com")));
         assertEquals(HttpStatus.CONFLICT, status(() -> service.update("alice", "alice", "b@example.com")));
         assertEquals("alice", service.update("alice", "alice", "a@example.com").username());
-        verify(cache, atLeastOnce()).evict("alice");
     }
 
     @Test

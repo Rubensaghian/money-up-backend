@@ -40,9 +40,9 @@ public class BudgetService {
     }
 
     @Transactional(readOnly = true)
-    public List<BudgetResponse> getBudgets(String username) {
-        return cache.get(username, "budgets|" + LocalDate.now(clock), () -> {
-            User user = currentUser(username);
+    public List<BudgetResponse> getBudgets(String userId) {
+        return cache.get(userId, "budgets|" + LocalDate.now(clock), () -> {
+            User user = currentUser(userId);
             Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
             return budgets.findAllByUserIdOrderByNameAsc(user.getId()).stream()
                     .map(budget -> detail(budget, ownedConnections).budget()).toList();
@@ -50,18 +50,18 @@ public class BudgetService {
     }
 
     @Transactional(readOnly = true)
-    public BudgetDetailResponse getBudget(UUID id, String username) {
-        return cache.get(username, "budget|" + id + "|" + LocalDate.now(clock), () -> {
-            User user = currentUser(username);
+    public BudgetDetailResponse getBudget(UUID id, String userId) {
+        return cache.get(userId, "budget|" + id + "|" + LocalDate.now(clock), () -> {
+            User user = currentUser(userId);
             Budget budget = budgets.findByIdAndUserId(id, user.getId()).orElseThrow(this::notFound);
             return detail(budget, ownedConnections(user));
         });
     }
 
     @Transactional
-    public BudgetResponse createBudget(BudgetRequest request, String username) {
-        cache.evict(username);
-        User user = currentUser(username);
+    public BudgetResponse createBudget(BudgetRequest request, String userId) {
+        cache.evict(userId);
+        User user = currentUser(userId);
         Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
         Budget budget = new Budget();
         budget.setUserId(user.getId());
@@ -71,9 +71,9 @@ public class BudgetService {
     }
 
     @Transactional
-    public BudgetResponse updateBudget(UUID id, BudgetRequest request, String username) {
-        cache.evict(username);
-        User user = currentUser(username);
+    public BudgetResponse updateBudget(UUID id, BudgetRequest request, String userId) {
+        cache.evict(userId);
+        User user = currentUser(userId);
         Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
         Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
         applyRequest(budget, request, ownedConnections);
@@ -82,9 +82,9 @@ public class BudgetService {
     }
 
     @Transactional
-    public void deleteBudget(UUID id, String username) {
-        cache.evict(username);
-        User user = currentUser(username);
+    public void deleteBudget(UUID id, String userId) {
+        cache.evict(userId);
+        User user = currentUser(userId);
         Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
         budgets.delete(budget);
         if (budget.isDefaultBudget()) {
@@ -96,9 +96,9 @@ public class BudgetService {
     }
 
     @Transactional
-    public BudgetResponse setDefault(UUID id, String username) {
-        cache.evict(username);
-        User user = currentUser(username);
+    public BudgetResponse setDefault(UUID id, String userId) {
+        cache.evict(userId);
+        User user = currentUser(userId);
         Budget budget = budgets.findOwnedForUpdate(id, user.getId()).orElseThrow(this::notFound);
         makeOnlyDefault(user.getId(), id);
         budget.setDefaultBudget(true);
@@ -106,9 +106,9 @@ public class BudgetService {
     }
 
     @Transactional
-    public BudgetDetailResponse setExcluded(UUID budgetId, UUID transactionId, boolean excluded, String username) {
-        cache.evict(username);
-        User user = currentUser(username);
+    public BudgetDetailResponse setExcluded(UUID budgetId, UUID transactionId, boolean excluded, String userId) {
+        cache.evict(userId);
+        User user = currentUser(userId);
         // Serialize edits so concurrent hide/restore requests preserve each other's changes.
         Budget budget = budgets.findOwnedForUpdate(budgetId, user.getId()).orElseThrow(this::notFound);
         Map<UUID, PlaidConnection> ownedConnections = ownedConnections(user);
@@ -222,8 +222,8 @@ public class BudgetService {
                 .collect(Collectors.toMap(PlaidConnection::getId, Function.identity()));
     }
 
-    private User currentUser(String username) {
-        return users.findByUsername(username).orElseThrow(() ->
+    private User currentUser(String userId) {
+        return users.findByPrincipal(userId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
     }
 
