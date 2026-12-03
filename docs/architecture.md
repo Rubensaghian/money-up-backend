@@ -15,7 +15,7 @@ Server-side session in an HttpOnly cookie. No JWT, no token in browser storage.
 | Session principal | The user id, so a rename keeps every device signed in; look users up with `UserRepository.findByPrincipal`. `/api/me` and login still answer with the username |
 | Email | Stored lower case, unique on `lower(email)` (`V8`) |
 | Session fixation | `ChangeSessionIdAuthenticationStrategy` on login and signup |
-| Two-step login (email code) | Login emails a 6-digit code, answers 202 `{"mfaRequired":true}` and holds only a 10-minute pending marker in the server session (no `SecurityContext`); `POST /api/auth/login/mfa` signs in. Manage at `/api/profile/mfa` (`MfaController`, `MfaService`). The email cannot be changed while it is on |
+| Two-step login (email code) | Login emails a 6-digit code, answers 202 `{"mfaRequired":true}` and holds only a 10-minute pending marker in the server session (no `SecurityContext`); `POST /api/auth/login/mfa` signs in. Manage at `/api/profile/mfa` (`MfaController`, `MfaService`). While it is on, the email changes only through `/api/profile/email/start` (password; code to the new address) then `/confirm`, which notifies the old address |
 | Bank linking | `/generate_link_token` and `/swap_public_token` answer 428 unless the user has MFA on |
 | Password reset / account deletion | Reset leaves MFA on and voids pending logins. Turning MFA off and deleting the account need the password (the session already passed MFA); deletion cascades |
 | CSRF | `HttpSessionCsrfTokenRepository`; the frontend fetches `/api/auth/csrf` before each mutation. Only `POST /api/plaid/webhook` is exempt |
@@ -98,7 +98,7 @@ logged-in user. Body fields (all optional on PATCH): `notificationsEnabled`, `no
 | Measure | Where |
 |---|---|
 | Rate limit, 429: login/signup/password reset at 10/min per IP and per username; `PUT /api/profile/password` and `DELETE /api/profile` (one shared count) at 10/min per IP and per user id | `config/AuthRateLimitFilter` (runs after the security chain; in memory, single instance) |
-| MFA code guesses: 5 failed per 15 min per user id, and 10 attempts/min per IP, shared by login and enable | `config/AuthRateLimitFilter` |
+| MFA code guesses: 5 failed per 15 min per user id, and 10 attempts/min per IP, shared by login, enable and email change | `config/AuthRateLimitFilter` |
 | Emailed codes expire after 10 minutes; only their SHA-256 is kept, in the server session | `MfaService` |
 | Password 8+ chars and max 72 UTF-8 bytes (BCrypt limit), username 3-20 | `SignupRequest`, `LoginRequest`, frontend `SignUp.tsx` |
 | CORS origin from env, default `http://localhost:5173`; no credentials, so cookie auth is same-origin only | `SecurityConfig`, `CORS_ALLOWED_ORIGIN` |

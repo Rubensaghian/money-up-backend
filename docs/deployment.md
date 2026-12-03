@@ -162,7 +162,7 @@ after the backend one.
 ## Lost email access
 
 Login codes go to the account email, so MFA users cannot log in without it (or while SMTP is down). A user
-who is still signed in can turn two-step verification off with their password, then change the email.
+who is still signed in can change the email: it takes their password and a code sent to the new address.
 Otherwise an operator must first verify who is asking, then run:
 
 ```sql

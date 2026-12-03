@@ -36,6 +36,8 @@ public class MfaService {
     public static final String PENDING_LOGIN = "MFA_PENDING_LOGIN";
     /** Session attribute holding a {@link PendingEnrollment}. */
     public static final String PENDING_ENROLLMENT = "MFA_PENDING_ENROLLMENT";
+    /** Session attribute holding a {@link PendingEnrollment} for a new address. */
+    public static final String PENDING_EMAIL = "MFA_PENDING_EMAIL";
     public static final Duration PENDING_TTL = Duration.ofMinutes(10);
     private static final Logger log = LoggerFactory.getLogger(MfaService.class);
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -45,7 +47,7 @@ public class MfaService {
             implements Serializable {
     }
 
-    /** The address the code went to; enabling only counts while it is still the account's email. */
+    /** A code sent to prove that this user receives mail at this address. */
     public record PendingEnrollment(UUID userId, String email, long expiresAtMillis, String codeHash)
             implements Serializable {
     }
@@ -82,7 +84,7 @@ public class MfaService {
     public Optional<PendingLogin> startLogin(String userId) {
         User user = user(userId);
         if (enabled(user.getId()).isEmpty()) return Optional.empty();
-        String code = sendCode(user);
+        String code = sendCode(user, user.getEmail());
         return Optional.of(new PendingLogin(user.getId(), hash(user.getPasswordHash()), expiry(), hash(code)));
     }
 
@@ -103,8 +105,40 @@ public class MfaService {
         User user = user(userId);
         confirm(user, password);
         if (enabled(user.getId()).isPresent()) throw alreadyEnabled();
-        String code = sendCode(user);
+        String code = sendCode(user, user.getEmail());
         return new PendingEnrollment(user.getId(), user.getEmail(), expiry(), hash(code));
+    }
+
+    /** Emails a code to the new address; the account keeps the old one until the code comes back. */
+    public PendingEnrollment startEmailChange(String userId, String password, String newEmail) {
+        User user = user(userId);
+        confirm(user, password);
+        String email = newEmail.toLowerCase(Locale.ROOT);
+        if (email.equals(user.getEmail()) || users.existsByEmail(email)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use.");
+        }
+        String code = sendCode(user, email);
+        return new PendingEnrollment(user.getId(), email, expiry(), hash(code));
+    }
+
+    /** Returns the new address once its code is confirmed. */
+    public String confirmEmailCode(UUID userId, PendingEnrollment pending, String code) {
+        if (pending == null || !pending.userId().equals(userId) || clock.millis() >= pending.expiresAtMillis()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Start the email change again.");
+        }
+        requireCode(userId, pending.codeHash(), code);
+        return pending.email();
+    }
+
+    /** Tells the old address, so the owner hears about a change they did not make. Never fails the change. */
+    public void notifyEmailChanged(String oldEmail) {
+        try {
+            sender.send(oldEmail, "Your MoneyUp email was changed",
+                    "<p>The email on your MoneyUp account was just changed, and login codes now go to the new address."
+                            + "</p><p>If this wasn't you, contact us right away.</p>");
+        } catch (MessagingException | MailException e) {
+            log.error("Email-change notice failed", e);
+        }
     }
 
     /** Confirms the enrollment and logs out every other session. */
@@ -140,12 +174,12 @@ public class MfaService {
         }
     }
 
-    private String sendCode(User user) {
+    private String sendCode(User user, String to) {
         String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
         try {
-            sender.send(user.getEmail(), "Your MoneyUp code", "<p>Your MoneyUp code is <strong>" + code
+            sender.send(to, "Your MoneyUp code", "<p>Your MoneyUp code is <strong>" + code
                     + "</strong>. It expires in " + PENDING_TTL.toMinutes()
-                    + " minutes.</p><p>If you didn't try to log in, change your password.</p>");
+                    + " minutes.</p><p>If you didn't ask for this, change your password.</p>");
         } catch (MessagingException | MailException e) {
             log.error("MFA code email failed for user {}", user.getId(), e);
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,

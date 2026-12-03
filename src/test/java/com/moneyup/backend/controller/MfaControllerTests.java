@@ -308,6 +308,28 @@ class MfaControllerTests {
         assertEquals(200, status(passwordLogin(session(), "alice")));
     }
 
+    @Test
+    void changingTheEmailNeedsThePasswordAndACodeFromTheNewAddressAndTellsTheOldOne() throws Exception {
+        MockHttpSession session = enrolledSession();
+        assertEquals(409, status(send(session, "/api/profile/email/confirm", body(code()), "1.1.1.1"))); // nothing started
+        assertEquals(400, status(send(session, "/api/profile/email/start",
+                "{\"password\":\"nope\",\"email\":\"new@example.com\"}", "1.1.1.1")));
+
+        assertEquals(204, status(send(session, "/api/profile/email/start",
+                "{\"password\":\"" + PASSWORD + "\",\"email\":\"New@Example.com\"}", "1.1.1.1")));
+        verify(sender).send(eq("new@example.com"), anyString(), anyString());
+        assertEquals(400, status(send(session, "/api/profile/email/confirm", body(wrongCode()), "1.1.1.1")));
+        assertEquals("alice@example.com", alice.getEmail()); // unchanged until the code comes back
+        String code = code();
+
+        JsonNode saved = json(send(session, "/api/profile/email/confirm", body(code), "1.1.1.1"));
+
+        assertEquals("new@example.com", saved.get("email").asString());
+        assertTrue(mfa.isEnabled(alice.getId().toString()));
+        verify(sender).send(eq("alice@example.com"), eq("Your MoneyUp email was changed"), anyString());
+        assertEquals(409, status(send(session, "/api/profile/email/confirm", body(code), "1.1.1.1"))); // used up
+    }
+
     // ---- helpers ----
 
     private User user(String name) {
@@ -421,7 +443,8 @@ class MfaControllerTests {
     @Import({SecurityConfig.class, PasswordConfig.class, AuthController.class, AuthExceptionHandler.class,
             SessionController.class, MfaController.class, PlaidController.class, PlaidExceptionHandler.class,
             UserService.class, MoneyUpUserDetailsService.class, MfaService.class, PasswordResetService.class,
-            AuthRateLimitFilter.class})
+            AuthRateLimitFilter.class,
+            ProfileController.class, ProfileService.class})
     static class Config {
         @Bean UserRepository users() { return mock(UserRepository.class); }
         @Bean UserMfaRepository settings() { return mock(UserMfaRepository.class); }
@@ -429,6 +452,8 @@ class MfaControllerTests {
         @SuppressWarnings("unchecked")
         @Bean FindByIndexNameSessionRepository<Session> sessions() { return mock(FindByIndexNameSessionRepository.class); }
         @Bean EmailNotificationSender sender() { return mock(EmailNotificationSender.class); }
+        @Bean ProfilePictureRepository pictures() { return mock(ProfilePictureRepository.class); }
+        @Bean DataCache cache() { return mock(DataCache.class); }
         @Bean PlaidService plaid() { return mock(PlaidService.class); }
         @Bean Clock clock() {
             return new Clock() {

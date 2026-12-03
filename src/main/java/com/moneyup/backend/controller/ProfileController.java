@@ -1,8 +1,10 @@
 package com.moneyup.backend.controller;
 
 import com.moneyup.backend.dto.*;
+import com.moneyup.backend.service.MfaService;
 import com.moneyup.backend.service.ProfileService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -22,8 +24,11 @@ import java.io.IOException;
 public class ProfileController {
     private final ProfileService profile;
 
-    public ProfileController(ProfileService profile) {
+    private final MfaService mfa;
+
+    public ProfileController(ProfileService profile, MfaService mfa) {
         this.profile = profile;
+        this.mfa = mfa;
     }
 
     @GetMapping
@@ -34,6 +39,25 @@ public class ProfileController {
     @PutMapping
     public ProfileResponse update(@Valid @RequestBody ProfileUpdateRequest request, Authentication authentication) {
         return profile.update(authentication.getName(), request.username(), request.email());
+    }
+
+    @PostMapping("/email/start")
+    public ResponseEntity<Void> startEmailChange(@Valid @RequestBody EmailChangeRequest request, Authentication authentication,
+                                                 HttpServletRequest httpRequest) {
+        var pending = mfa.startEmailChange(authentication.getName(), request.password(), request.email());
+        httpRequest.getSession().setAttribute(MfaService.PENDING_EMAIL, pending);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/email/confirm")
+    public ProfileResponse confirmEmailChange(@Valid @RequestBody MfaCodeRequest request, Authentication authentication,
+                                              HttpServletRequest httpRequest) {
+        HttpSession session = httpRequest.getSession();
+        String old = profile.changeEmail(authentication.getName(),
+                (MfaService.PendingEnrollment) session.getAttribute(MfaService.PENDING_EMAIL), request.code());
+        session.removeAttribute(MfaService.PENDING_EMAIL);
+        mfa.notifyEmailChanged(old); // after the change has committed
+        return profile.get(authentication.getName());
     }
 
     @PutMapping("/password")

@@ -55,11 +55,24 @@ public class ProfileService {
         }
         // Login codes go to this address: a typo or a borrowed session must not redirect them.
         if (!email.equals(user.getEmail()) && mfa.isEnabled(userId)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Turn off two-step verification to change your email.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Confirm your new email with a code to change it.");
         }
         user.setUsername(newUsername);
         user.setEmail(email);
         return response(user);
+    }
+
+    /** Applies an email change confirmed by a code sent to the new address; returns the old address. */
+    @Transactional
+    public String changeEmail(String userId, MfaService.PendingEnrollment pending, String code) {
+        User user = user(userId);
+        String email = mfa.confirmEmailCode(user.getId(), pending, code);
+        if (users.existsByEmail(email)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use.");
+        }
+        String old = user.getEmail();
+        user.setEmail(email);
+        return old;
     }
 
     /** Logs out every other session, so a stolen one can't outlive the password change. */
