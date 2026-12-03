@@ -7,6 +7,7 @@ import com.moneyup.backend.Transaction;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -31,8 +32,13 @@ public class TransactionSaveService {
         transactionRepository.saveAll(transactionsToUpdate);
         transactionRepository.deleteAll(transactionsToDelete);
 
+        // Reload: saving the caller's copy would undo account details refreshed since it was read.
+        PlaidConnection current = plaidConnectionRepository.findById(connection.getId()).orElseThrow();
+        current.setCursor(nextCursor);
+        current.setTransactionsSyncedAt(Instant.now());
+        current.setTransactionsFailedAt(null);
+        plaidConnectionRepository.save(current);
         connection.setCursor(nextCursor);
-        plaidConnectionRepository.save(connection);
     }
 
 }

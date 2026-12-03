@@ -7,6 +7,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public record PlaidWebhookRequest(
         @JsonProperty("webhook_type") String webhookType,
         @JsonProperty("webhook_code") String webhookCode,
-        @JsonProperty("item_id") String itemId
+        @JsonProperty("item_id") String itemId,
+        @JsonProperty("error") Error error
 ) {
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Error(@JsonProperty("error_code") String errorCode) {}
 }

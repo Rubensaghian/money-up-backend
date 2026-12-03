@@ -40,7 +40,7 @@ class MigrationTests extends PostgresTest {
 		reset(jdbc);
 		flyway.migrate();
 
-		assertEquals(List.of("0", "1", "2", "3", "4", "5", "6"), jdbc.queryForList(
+		assertEquals(List.of("0", "1", "2", "3", "4", "5", "6", "7"), jdbc.queryForList(
 				"select version from app.flyway_schema_history where type = 'SQL' order by installed_rank", String.class));
 	}
 

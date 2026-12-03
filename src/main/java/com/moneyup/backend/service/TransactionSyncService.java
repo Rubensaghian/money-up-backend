@@ -5,6 +5,8 @@ import com.moneyup.backend.PlaidConnection;
 import com.moneyup.backend.Repository.AccountsRepository;
 import com.moneyup.backend.Repository.PlaidConnectionRepository;
 import com.moneyup.backend.Repository.TransactionRepository;
+import com.plaid.client.model.AccountsGetRequest;
+import com.plaid.client.model.AccountsGetResponse;
 import com.plaid.client.model.RemovedTransaction;
 import com.plaid.client.model.Transaction;
 import com.plaid.client.model.TransactionsSyncRequest;
@@ -19,6 +21,7 @@ import retrofit2.Response;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -34,22 +37,36 @@ public class TransactionSyncService {
     private final AccountsRepository accountsRepository;
     private final TransactionSaveService transactionSaveService;
     private final BudgetAlertService budgetAlertService;
+    private final PlaidConnectionRepository plaidConnectionRepository;
+    private final AccountSnapshotService accountSnapshotService;
 
     public TransactionSyncService(PlaidApi plaidClient,
                                   PlaidConnectionRepository plaidConnectionRepository,
                                   TextEncryptor tokenEncryptor,
                                   TransactionRepository transactionRepository,
                                   AccountsRepository accountsRepository, TransactionSaveService transactionSaveService,
-                                  BudgetAlertService budgetAlertService) {
+                                  BudgetAlertService budgetAlertService,
+                                  AccountSnapshotService accountSnapshotService) {
         this.plaidClient = plaidClient;
         this.tokenEncryptor = tokenEncryptor;
         this.transactionRepository = transactionRepository;
         this.accountsRepository = accountsRepository;
         this.transactionSaveService = transactionSaveService;
         this.budgetAlertService = budgetAlertService;
+        this.accountSnapshotService = accountSnapshotService;
+        this.plaidConnectionRepository = plaidConnectionRepository;
     }
 
     public void syncTransactions(PlaidConnection connection) throws IOException {
+        try {
+            runSync(connection);
+        } catch (IOException | RuntimeException e) {
+            plaidConnectionRepository.setTransactionsFailedAt(connection.getId(), Instant.now());
+            throw e;
+        }
+    }
+
+    private void runSync(PlaidConnection connection) throws IOException {
 
         String cursor = connection.getCursor();
         String accessTokenEncrypted = connection.getAccessTokenEncrypted();
@@ -69,7 +86,7 @@ public class TransactionSyncService {
         List<com.moneyup.backend.Transaction> newTransactions = new ArrayList<>();
 
         if (!response.isSuccessful() || body == null) {
-            throw new IOException("Plaid transactions sync request failed with status: " + response.code());
+            throw syncFailure(connection, response);
         }
 
         handleUpdateTransactions(body.getAdded(), connection, transactionsToUpdate, newTransactions);
@@ -83,7 +100,7 @@ public class TransactionSyncService {
             body = response.body();
 
             if (!response.isSuccessful() || body == null) {
-                throw new IOException("Plaid transactions sync request failed with status: " + response.code());
+                throw syncFailure(connection, response);
             }
 
             handleUpdateTransactions(body.getAdded(), connection, transactionsToUpdate, newTransactions);
@@ -108,8 +125,12 @@ public class TransactionSyncService {
 
         for (Transaction transaction : update) {
             String plaidAccountId = transaction.getAccountId();
-            Accounts accounts = accountsRepository.findByPlaidAccountIdAndPlaidConnectionId(plaidAccountId, connection.getId())
-                    .orElseThrow(() -> new IOException("Plaid account not found: " + plaidAccountId));
+            Optional<Accounts> saved = findAccount(plaidAccountId, connection);
+            if (saved.isEmpty()) { // opened since the last account refresh
+                refreshAccounts(connection);
+                saved = findAccount(plaidAccountId, connection);
+            }
+            Accounts accounts = saved.orElseThrow(() -> new IOException("Plaid account not found: " + plaidAccountId));
             UUID accountId = accounts.getId();
             String plaidTransactionId = transaction.getTransactionId();
 
@@ -140,9 +161,9 @@ public class TransactionSyncService {
         for (RemovedTransaction transaction : deleted) {
             String plaidAccountId = transaction.getAccountId();
 
-            Accounts accounts = accountsRepository.findByPlaidAccountIdAndPlaidConnectionId(plaidAccountId, connection.getId())
-                    .orElseThrow(() -> new IOException("Plaid account not found: " + plaidAccountId));
-            UUID accountId = accounts.getId();
+            Optional<Accounts> accounts = findAccount(plaidAccountId, connection);
+            if (accounts.isEmpty()) continue; // never saved the account, so there is nothing to delete
+            UUID accountId = accounts.get().getId();
 
             String plaidTransactionId = transaction.getTransactionId();
 
@@ -155,6 +176,27 @@ public class TransactionSyncService {
 
             transactionsToDelete.add(transactionToDelete.get());
         }
+    }
+
+    private IOException syncFailure(PlaidConnection connection, Response<?> response) throws IOException {
+        if ("ITEM_LOGIN_REQUIRED".equals(PlaidErrors.code(response))) {
+            plaidConnectionRepository.setErrorCode(connection.getId(), "ITEM_LOGIN_REQUIRED");
+        }
+        return new IOException("Plaid transactions sync request failed with status: " + response.code());
+    }
+
+    private Optional<Accounts> findAccount(String plaidAccountId, PlaidConnection connection) {
+        return accountsRepository.findByPlaidAccountIdAndPlaidConnectionId(plaidAccountId, connection.getId());
+    }
+
+    private void refreshAccounts(PlaidConnection connection) throws IOException {
+        Response<AccountsGetResponse> response = plaidClient.accountsGet(new AccountsGetRequest()
+                .accessToken(tokenEncryptor.decrypt(connection.getAccessTokenEncrypted()))).execute();
+        AccountsGetResponse body = response.body();
+        if (!response.isSuccessful() || body == null) {
+            throw new IOException("Plaid account request failed with status: " + response.code());
+        }
+        accountSnapshotService.saveSnapshot(connection.getId(), connection.getUserId(), body);
     }
 
     private static BigDecimal decimal(Double value) {

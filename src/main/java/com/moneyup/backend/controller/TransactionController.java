@@ -73,6 +73,10 @@ public class TransactionController {
             return ResponseEntity.badRequest().build();
         }
 
+        if ("ITEM".equals(webhook.webhookType())) {
+            recordItemStatus(webhook);
+            return ResponseEntity.noContent().build();
+        }
         if (!"TRANSACTIONS".equals(webhook.webhookType())
                 || !"SYNC_UPDATES_AVAILABLE".equals(webhook.webhookCode())) {
             return ResponseEntity.noContent().build();
@@ -92,6 +96,32 @@ public class TransactionController {
             }
         }
         return ResponseEntity.noContent().build();
+    }
+
+    // Constant log messages: Sentry receives only the template.
+    private void recordItemStatus(PlaidWebhookRequest webhook) {
+        if (webhook.itemId() == null) return;
+        PlaidConnection connection = plaidConnectionRepository.findByItemId(webhook.itemId()).orElse(null);
+        if (connection == null) return;
+
+        switch (webhook.webhookCode()) {
+            case "ERROR" -> {
+                String code = webhook.error() == null ? null : webhook.error().errorCode();
+                if (code == null) return;
+                plaidConnectionRepository.setErrorCode(connection.getId(), code);
+                if ("ITEM_LOGIN_REQUIRED".equals(code)) {
+                    log.error("A bank connection needs its owner to log in again: {}", connection.getId());
+                } else {
+                    log.error("Plaid reported a bank connection error: {} {}", connection.getId(), code);
+                }
+            }
+            case "PENDING_EXPIRATION", "PENDING_DISCONNECT" -> {
+                plaidConnectionRepository.setErrorCode(connection.getId(), webhook.webhookCode());
+                log.error("A bank connection will stop working unless its owner reconnects: {}", connection.getId());
+            }
+            case "LOGIN_REPAIRED" -> plaidConnectionRepository.setErrorCode(connection.getId(), null);
+            default -> { }
+        }
     }
 
 }

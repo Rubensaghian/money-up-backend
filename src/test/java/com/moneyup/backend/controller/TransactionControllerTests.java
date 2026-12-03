@@ -124,6 +124,28 @@ class TransactionControllerTests {
     }
 
     @Test
+    void itemWebhooksRecordAndClearTheBankStatusWithoutSyncing() throws Exception {
+        acceptSignature();
+        PlaidConnection connection = new PlaidConnection();
+        connection.setId(UUID.randomUUID());
+        when(connections.findByItemId("item-123")).thenReturn(Optional.of(connection));
+
+        for (String body : new String[] {
+                "{\"webhook_type\":\"ITEM\",\"webhook_code\":\"ERROR\",\"item_id\":\"item-123\",\"error\":{\"error_code\":\"ITEM_LOGIN_REQUIRED\"}}",
+                "{\"webhook_type\":\"ITEM\",\"webhook_code\":\"PENDING_DISCONNECT\",\"item_id\":\"item-123\"}",
+                "{\"webhook_type\":\"ITEM\",\"webhook_code\":\"LOGIN_REPAIRED\",\"item_id\":\"item-123\"}"}) {
+            mvc.perform(post("/api/plaid/webhook").header("Plaid-Verification", "signed-token")
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNoContent());
+        }
+
+        var order = inOrder(connections);
+        order.verify(connections).setErrorCode(connection.getId(), "ITEM_LOGIN_REQUIRED");
+        order.verify(connections).setErrorCode(connection.getId(), "PENDING_DISCONNECT");
+        order.verify(connections).setErrorCode(connection.getId(), null);
+        verifyNoInteractions(sync);
+    }
+
+    @Test
     void unknownItemIsAcknowledgedWithoutSyncing() throws Exception {
         acceptSignature();
         when(connections.findByItemId("item-123")).thenReturn(Optional.empty());

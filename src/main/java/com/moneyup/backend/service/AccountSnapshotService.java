@@ -90,6 +90,11 @@ public class AccountSnapshotService {
             }
         }
         connection.setAccountsLastFetchedAt(fetchedAt);
+        if (item != null && item.getError() != null) {
+            connection.setErrorCode(item.getError().getErrorCode());
+        } else if (connection.getErrorCode() == null || !connection.getErrorCode().startsWith("PENDING_")) {
+            connection.setErrorCode(null); // an upcoming-expiry warning stays until the user reconnects
+        }
 
         accountsRepository.saveAll(savedAccounts.values());
         connectionRepository.save(connection);
