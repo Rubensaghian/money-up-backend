@@ -25,7 +25,7 @@ dependencies {
 	testCompileOnly 'org.projectlombok:lombok'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	testAnnotationProcessor 'org.projectlombok:lombok'
-	implementation 'com.plaid:plaid-java:47.0.0'
+	implementation 'com.plaid:plaid-java:48.0.0'
 	implementation 'com.nimbusds:nimbus-jose-jwt:10.9.1'
 	implementation 'com.github.ben-manes.caffeine:caffeine'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
