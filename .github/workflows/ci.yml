@@ -14,7 +14,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '26' # matches the Dockerfile's eclipse-temurin:26
-      - uses: gradle/actions/setup-gradle@v4 # caches Gradle
+      - uses: gradle/actions/setup-gradle@v6 # caches Gradle
       # RUN_DB_TESTS is intentionally unset so CI never touches a real database
       - run: ./gradlew test dbTest bootJar # dbTest uses the runner's Docker
       - if: failure()
