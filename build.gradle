@@ -38,7 +38,7 @@ dependencies {
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 	runtimeOnly 'org.postgresql:postgresql'
 	// core SDK + logback appender only: no web integration, so it never sees requests
-	implementation 'io.sentry:sentry-logback:8.65.1'
+	implementation 'io.sentry:sentry-logback:8.66.0'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 }
 
