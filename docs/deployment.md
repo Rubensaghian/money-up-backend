@@ -90,7 +90,7 @@ to. A misnamed migration file fails startup.
 | `PLAID_CLIENT_ID`, `PLAID_SECRET` | |
 | `PLAID_ENV` | defaults to `SANDBOX`; set `PRODUCTION` for real banks |
 | `PLAID_WEBHOOK` | public HTTPS URL of `/api/plaid/webhook` |
-| `TOKEN_ENCRYPTION_SECRET`, `TOKEN_ENCRYPTION_SALT` | **back up**; losing them makes every stored Plaid token and TOTP secret unreadable (MFA users cannot log in with their app) |
+| `TOKEN_ENCRYPTION_SECRET`, `TOKEN_ENCRYPTION_SALT` | **back up**; losing them makes every stored Plaid token unreadable |
 | `NOTIFICATION_EMAIL`, `NOTIFICATION_PASS` | Gmail address and an app password (needs 2FA) |
 | `SESSION_COOKIE_SECURE` | sessions branch; the prod profile already forces `true` |
 | `CORS_ALLOWED_ORIGIN` | only if frontend and API are on different origins (they should not be) |
@@ -150,7 +150,7 @@ after the backend one.
 - [ ] App starts (schema validates)
 - [ ] Sign up, log in, restart the service, still logged in
 - [ ] Wrong password 11 times in a minute returns 429
-- [ ] Turn on two-step verification on Profile with a real authenticator app, log out, log in with a code
+- [ ] Turn on two-step verification on Profile with a real inbox, log out, log in with the emailed code (check spam)
 - [ ] "Connect bank" is refused before two-step verification is on
 - [ ] Then submit the MFA attestation in the Plaid dashboard (due 2027-06-02)
 - [ ] Link a bank, transactions appear
@@ -159,13 +159,13 @@ after the backend one.
 - [ ] Settings page saves frequency and threshold
 - [ ] Errors do not show stack traces
 
-## Lost authenticator
+## Lost email access
 
-A user logs in with a recovery code, then turns two-step verification off and on again. Password reset does
-**not** remove it. With no recovery codes left, an operator must first verify who is asking, then run:
+Login codes go to the account email, so MFA users cannot log in without it (or while SMTP is down). A user
+who is still signed in can change the email: it takes their password and a code sent to the new address.
+Otherwise an operator must first verify who is asking, then run:
 
 ```sql
-delete from app.mfa_recovery_code where user_id = (select id from app."user" where username = '<name>');
 delete from app.user_mfa where user_id = (select id from app."user" where username = '<name>');
 ```
 
@@ -277,12 +277,13 @@ After either restore:
    (signups, password changes, budgets, deletions) must be redone, and delete again any account
    that was deleted after that point.
 
-**MFA** (added on a separate branch): a restore also brings back MFA recovery codes that were
-already used, and reverts MFA being turned on or off after the restore point. Ask affected users to
-generate new recovery codes and to check their MFA setting.
+**MFA:** a restore also reverts MFA being turned on or off after the restore point. Ask affected users to
+check their MFA setting.
 
 Practise a restore into a throwaway project once before launch.
 
 Sources: [Supabase backups](https://supabase.com/docs/guides/platform/backups),
 [backup and restore with the CLI](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore).
 - Rolling back to an image without MFA silently makes every login password-only again.
+- An image with authenticator-app MFA cannot log in users who turned MFA on after email codes shipped (their rows
+  have no secret). Delete those rows: `delete from app.user_mfa where secret_encrypted is null;`

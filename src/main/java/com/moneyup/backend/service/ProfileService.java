@@ -26,14 +26,16 @@ public class ProfileService {
     private final ProfilePictureRepository pictures;
     private final FindByIndexNameSessionRepository<?> sessions;
     private final DataCache cache;
+    private final MfaService mfa;
 
     public ProfileService(UserRepository users, PasswordEncoder passwordEncoder, ProfilePictureRepository pictures,
-                          FindByIndexNameSessionRepository<?> sessions, DataCache cache) {
+                          FindByIndexNameSessionRepository<?> sessions, DataCache cache, MfaService mfa) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.pictures = pictures;
         this.sessions = sessions;
         this.cache = cache;
+        this.mfa = mfa;
     }
 
     @Transactional(readOnly = true)
@@ -51,9 +53,26 @@ public class ProfileService {
         if (!email.equals(user.getEmail()) && users.existsByEmail(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use.");
         }
+        // Login codes go to this address: a typo or a borrowed session must not redirect them.
+        if (!email.equals(user.getEmail()) && mfa.isEnabled(userId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Confirm your new email with a code to change it.");
+        }
         user.setUsername(newUsername);
         user.setEmail(email);
         return response(user);
+    }
+
+    /** Applies an email change confirmed by a code sent to the new address; returns the old address. */
+    @Transactional
+    public String changeEmail(String userId, MfaService.PendingEnrollment pending, String code) {
+        User user = user(userId);
+        String email = mfa.confirmEmailCode(user.getId(), pending, code);
+        if (users.existsByEmail(email)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already in use.");
+        }
+        String old = user.getEmail();
+        user.setEmail(email);
+        return old;
     }
 
     /** Logs out every other session, so a stolen one can't outlive the password change. */

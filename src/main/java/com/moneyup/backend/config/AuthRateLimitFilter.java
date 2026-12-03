@@ -48,12 +48,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             matcher(HttpMethod.POST, "/api/auth/forgot-password"), matcher(HttpMethod.POST, "/api/auth/reset-password"));
     private static final RequestMatcher PASSWORD_CONFIRM = new OrRequestMatcher(
             matcher(HttpMethod.PUT, "/api/profile/password"), matcher(HttpMethod.DELETE, "/api/profile"),
-            matcher(HttpMethod.POST, "/api/profile/mfa/setup"));
+            matcher(HttpMethod.POST, "/api/profile/mfa/setup"), matcher(HttpMethod.POST, "/api/profile/mfa/disable"),
+            matcher(HttpMethod.POST, "/api/profile/email/start"));
     private static final RequestMatcher LOGIN_CODE = matcher(HttpMethod.POST, "/api/auth/login/mfa");
     // Every place a code can be guessed shares one per-user count.
     private static final RequestMatcher CODE = new OrRequestMatcher(LOGIN_CODE,
-            matcher(HttpMethod.POST, "/api/profile/mfa/enable"), matcher(HttpMethod.POST, "/api/profile/mfa/disable"),
-            matcher(HttpMethod.POST, "/api/profile/mfa/recovery-codes"));
+            matcher(HttpMethod.POST, "/api/profile/mfa/enable"),
+            matcher(HttpMethod.POST, "/api/profile/email/confirm"));
 
     private final Map<String, Deque<Long>> hits = new ConcurrentHashMap<>();
     private final Clock clock;
